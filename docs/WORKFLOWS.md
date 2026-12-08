@@ -22,10 +22,11 @@
 | `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` | Ref2VA FP8 + Ref2VA 8-step v1.1 768p LoRA + Sol-Attn + Latent 3D Upscaler | H3 SA，双阶段 8 步 | `f79d53fea723eb0f4fdde03efd4c212a73d1096084172c0259cec428efaa23ef` |
 | `H3Studio_minimax_h3_fl2va_vdn_api.json` | FL2VA FP8 + VDN-H3 Video Delta Net | VDN-H3，8–50 步自动选择 stage | `42db673ea1927d17e43e0687017f1f33765e8d5da6446c74b717141314cfaa93` |
 | `H3Studio_minimax_h3_ref2va_vdn_api.json` | Ref2VA FP8 + VDN-H3 Video Delta Net | VDN-H3，8–50 步自动选择 stage | `937d67a67c6c5d79b23a27650442e295559251eb6e8911c8ec6aa38628328919` |
-| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | Ref2VA FP8 Scaled | NaughtyTimes LoRA | `4fbdcb94d6014fedfd6af50d081feaae891ca97867f888a00673563891e9dad7` |
+| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json` | FL2VA FP8 + FL2VA 4-step v1.3 768p LoRA | `res_multistep`，4 步，视频偏移 6/音频偏移 3 | 按版本校验 |
+| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json` | Ref2VA FP8 + Ref2VA 4-step v1.0 768p LoRA | `res_multistep`，4 步，视频偏移 6/音频偏移 3 | 按版本校验 |
+| `H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json` | `TenStrip/10Eros-Max`（按显存自动匹配档位） | 私密模式 FL2VA 4 步 | 按版本校验 |
+| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | `TenStrip/10Eros-Max`（按显存自动匹配档位） | 私密模式 Ref2VA 4 步 | 按版本校验 |
 | `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` | Ref2VA FP8 Scaled | 单图数字人音频驱动 | `829babe98437529714c4608185be9a63cd5db3ea09544d813a060b6e47138c06` |
-| `H3Studio_minimax_music3_int8_api.json` | Music3 INT8 | 文本与歌词生成音乐 | `d3915167d6fd0077066705a48070f933705a4fa8dde51154a4ee1be23c881ed9` |
-| `H3Studio_minimax_h3_ref2va_fp8_tts_api.json` | Ref2VA FP8 Scaled | 人物音频参考与对白生成语音，音频-only | `e5dd94e0e21e6b614ff1ba5837c8be211726793627d23dbe6b642a4d08bb7baf` |
 | `H3Studio_comfy_upscale_image_api.json` | 分类图像超分模型 | 图片 2x 或 4x 超分 | `a56acaa19ebe865a9a3be9a03a8b06a7c93c37cbe366b48af090ef970e74517f` |
 | `H3Studio_comfy_upscale_video_api.json` | 分类图像超分模型 + VideoHelperSuite | 视频逐帧 2x 或 4x 超分 | `9f566cab9e07ab8f28c444ebf7097a0bb6e029810fdc31027eb46a38ab7a997b` |
 
@@ -43,24 +44,13 @@ API 在提交前修改以下节点：
 | `139` | FL2VA 可选尾帧 |
 | `200+` | Ref2VA 动态图片、视频和音频加载节点 |
 
-TTS 工作流动态节点：
-
-| 节点 | 参数 |
-|---|---|
-| `92` | FLAC 输出文件前缀 |
-| `121` | `VAEDecodeAudio`，仅解码音频 |
-| `124` | 采样步数 |
-| `129` | 随机种子 |
-| `136` | TTS 提示词、32×32 尺寸、帧数和音频参考 |
-| `200+` | 动态 `LoadAudio` 参考节点 |
-
 Turbo 工作流增加：
 
 | 节点 | 类型 | 配置 |
 |---|---|---|
 | `123` | `KSamplerSelect` | `res_multistep` |
-| `124` | `BasicScheduler` | `simple`，8 步 |
-| `142` | `LoraLoaderModelOnly` | FL2VA 或 Ref2VA 对应的 8-step v1.1 768p LoRA，模型强度 1.0 |
+| `124` | `BasicScheduler` | `simple`，4 步或 8 步 |
+| `142` | `LoraLoaderModelOnly` | FL2VA 或 Ref2VA 对应的 4-step / 8-step 768p LoRA，模型强度 1.0 |
 | `143` | `MiniMaxH3SigmaShift` | 视频偏移 6.0，音频偏移 3.0 |
 
 H3 SA 工作流增加低分辨率首阶段、Latent 3D 放大和高分辨率 Sol-Attn 二阶段。首阶段尺寸按目标尺寸的约三分之二计算，二阶段尺寸使用请求尺寸。`ref2va-fp8` 的图片、视频和音频参考在首阶段动态注入，首阶段输出的联合潜变量继续传入二阶段。
@@ -83,7 +73,7 @@ VDN-H3 工作流通过 `ApplyVDNH3` 注入 Video Delta Net 混合注意力。步
 
 图片流使用 `LoadImage`、`UpscaleModelLoader`、`ImageUpscaleWithModel`、`ImageScaleBy` 和 `SaveImage`。视频流先依据目标 GPU 空闲显存、输入分辨率和倍率计算帧预算，再使用 FFmpeg 切分为多个片段。每个片段通过 `VHS_LoadVideo` 读取，使用 `ImageUpscaleWithModelBatched` 按单帧处理，经 `VHS_VideoCombine` 按源帧率合成为 MP4，并保留源音频。片段完成后由服务端再次合并为最终视频。
 
-可选 NaughtyTimes 工作流增加节点 `141`，类型为 `LoraLoaderBypass`，模型强度 0.5，CLIP 强度 0.0。
+私密模式 `10Eros-Max` 工作流采用与普通 H3 4 步工作流一致的节点拓扑：主模型由 `UNETLoader`（节点 `127`）按显存档位加载 `10Eros-Max` Hybrid Turbo 权重，直接接入 `MiniMaxH3SigmaShift(6.0, 3.0)`（节点 `143`），默认 4 步采样。
 
 数字人工作流增加：
 
@@ -102,10 +92,6 @@ LoRA 加速工作流使用 ComfyUI 内置的 LoRA 加载器和采样节点，无
 
 数字人工作流需要 `VRGDG_MiniMaxH3AudioDrive`。仓库中的最小节点包只包含该节点及上游许可说明。服务端通过 `ffprobe` 读取驱动音频时长，当前 API 工作流不依赖 ComfyUI-SoundFlow 或 `SoundFlow_GetLength`。
 
-Music3 使用 ComfyUI 原生节点 `MiniMaxMusic3TextEncode`、`EmptyMiniMaxMusic3LatentAudio`，以及 ComfyUI-MultiGPU 的 `CLIPLoaderMultiGPU`。文本编码器固定使用当前 ComfyUI 进程的 CUDA 设备。API 任务启用强制时长模式，在目标时长前屏蔽 `<|audio_end|>`，工作流固定 30 步、Euler 采样器、`simple` 调度器和分块音频解码，输出 FLAC。
-
-H3 TTS 使用 Ref2VA FP8、视频 VAE 和音频 VAE。服务将画面尺寸强制为 32×32，节点 `121` 仅输出音频，工作流不包含 `VAEDecode`、`CreateVideo` 或 `SaveVideo`。输出通过 `SaveAudio` 保存为 FLAC。音频参考支持 0 至 3 段，未提供音频参考时根据提示词中的人物特征生成声音，提示词优化使用六段式人物和对白描述。
-
 ## 参数限制
 
 | 参数 | 范围 |
@@ -121,12 +107,7 @@ H3 TTS 使用 Ref2VA FP8、视频 VAE 和音频 VAE。服务将画面尺寸强�
 | Ref2VA 音频 | 最多 3 段，每段 1 至 15 秒 |
 | 数字人素材 | 1 张人物图片和 1 段 1 至 15 秒驱动音频 |
 | 数字人步数 | 固定 20 |
-| Music3 时长 | 1 至 300 秒 |
-| Music3 步数 | 固定 30 |
-| H3 TTS 时长 | 1 至 15 秒 |
-| H3 TTS 步数 | 4 至 50 |
-| H3 TTS 尺寸 | 固定 32×32，音频-only |
-| H3 TTS 音频参考 | 0 至 3 段 |
+| 私密模式 `10Eros-Max` | 4 步（范围 4 至 50），支持 FL2VA 与 Ref2VA |
 
 H3 SA 支持 1 至 300 秒。超过单段 H3 时长上限时，服务自动按合法帧网格分段，使用固定的 22 帧音视频上下文连续生成，裁切重复帧并合并为一个 MP4。Sol-Attn 和二阶段精修参数使用服务端验证默认值。
 

@@ -83,9 +83,11 @@ class LocalStateStore:
                 CREATE TABLE IF NOT EXISTS asset_folders (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
-                    name_key TEXT NOT NULL UNIQUE,
+                    name_key TEXT NOT NULL,
+                    owner_user_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (owner_user_id, name_key)
                 );
                 """
             )
@@ -101,6 +103,48 @@ class LocalStateStore:
                 connection.execute(
                     "ALTER TABLE peer_devices ADD COLUMN records_key_id TEXT NOT NULL DEFAULT ''"
                 )
+            if "peer_kind" not in columns:
+                connection.execute(
+                    "ALTER TABLE peer_devices ADD COLUMN peer_kind TEXT NOT NULL DEFAULT 'studio'"
+                )
+            if "alternate_urls" not in columns:
+                connection.execute(
+                    "ALTER TABLE peer_devices ADD COLUMN alternate_urls TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "owner_user_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE peer_devices ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+                )
+
+            folder_cols = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(asset_folders)").fetchall()
+            }
+            folder_sql_row = connection.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'asset_folders'"
+            ).fetchone()
+            folder_sql = str(folder_sql_row["sql"] or "") if folder_sql_row else ""
+            if "owner_user_id" not in folder_cols or "UNIQUE (owner_user_id, name_key)" not in folder_sql:
+                has_owner = "owner_user_id" in folder_cols
+                owner_expr = "owner_user_id" if has_owner else "''"
+                connection.executescript(
+                    f"""
+                    CREATE TABLE asset_folders_v2 (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        name_key TEXT NOT NULL,
+                        owner_user_id TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        UNIQUE (owner_user_id, name_key)
+                    );
+                    INSERT OR IGNORE INTO asset_folders_v2 (id, name, name_key, owner_user_id, created_at, updated_at)
+                    SELECT id, name, name_key, {owner_expr}, created_at, updated_at FROM asset_folders;
+                    DROP TABLE asset_folders;
+                    ALTER TABLE asset_folders_v2 RENAME TO asset_folders;
+                    """
+                )
+
             defaults = {
                 "device_id": secrets.token_hex(16),
                 "machine_name": socket.gethostname().split(".", 1)[0] or "H3 Studio",
@@ -118,6 +162,8 @@ class LocalStateStore:
                 "exclude_runninghub_auto": "0",
                 "remote_disconnect_policy": "encrypt",
                 "remote_records_key": secrets.token_urlsafe(32),
+                "bind_local_comfyui": "1",
+                "eros_model_tier": "auto",
             }
             now = utc_now()
             connection.executemany(
@@ -132,49 +178,65 @@ class LocalStateStore:
             raise ValueError("文件夹名称长度必须为 1 至 80 个字符")
         return name, name.casefold()
 
-    def asset_folders(self) -> list[dict[str, Any]]:
+    def asset_folders(self, owner_user_id: str = "") -> list[dict[str, Any]]:
         with self._lock, self._connect() as connection:
             rows = connection.execute(
-                "SELECT id, name, created_at, updated_at FROM asset_folders "
-                "ORDER BY created_at, name"
+                "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
+                "WHERE owner_user_id = ? ORDER BY created_at, name",
+                (owner_user_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def asset_folder(self, folder_id: str) -> dict[str, Any] | None:
+    def asset_folder(self, folder_id: str, owner_user_id: str | None = None) -> dict[str, Any] | None:
         with self._lock, self._connect() as connection:
-            row = connection.execute(
-                "SELECT id, name, created_at, updated_at FROM asset_folders WHERE id = ?",
-                (folder_id,),
-            ).fetchone()
+            if owner_user_id is None:
+                row = connection.execute(
+                    "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders WHERE id = ?",
+                    (folder_id,),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
+                    "WHERE id = ? AND owner_user_id = ?",
+                    (folder_id, owner_user_id),
+                ).fetchone()
         return dict(row) if row else None
 
-    def create_asset_folder(self, name: str) -> dict[str, Any]:
+    def create_asset_folder(self, name: str, owner_user_id: str = "") -> dict[str, Any]:
         normalized, name_key = self._validate_asset_folder_name(name)
         now = utc_now()
         folder = {
             "id": f"folder-{secrets.token_hex(8)}",
             "name": normalized,
+            "owner_user_id": owner_user_id,
             "created_at": now,
             "updated_at": now,
         }
         try:
             with self._lock, self._connect() as connection:
                 connection.execute(
-                    "INSERT INTO asset_folders (id, name, name_key, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (folder["id"], normalized, name_key, now, now),
+                    "INSERT INTO asset_folders (id, name, name_key, owner_user_id, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (folder["id"], normalized, name_key, owner_user_id, now, now),
                 )
         except sqlite3.IntegrityError as exc:
             raise ValueError("文件夹名称已存在") from exc
         return folder
 
-    def rename_asset_folder(self, folder_id: str, name: str) -> dict[str, Any]:
+    def rename_asset_folder(self, folder_id: str, name: str, owner_user_id: str | None = None) -> dict[str, Any]:
         normalized, name_key = self._validate_asset_folder_name(name)
         now = utc_now()
         with self._lock, self._connect() as connection:
-            if not connection.execute(
-                "SELECT 1 FROM asset_folders WHERE id = ?", (folder_id,)
-            ).fetchone():
+            if owner_user_id is None:
+                found = connection.execute(
+                    "SELECT owner_user_id FROM asset_folders WHERE id = ?", (folder_id,)
+                ).fetchone()
+            else:
+                found = connection.execute(
+                    "SELECT owner_user_id FROM asset_folders WHERE id = ? AND owner_user_id = ?",
+                    (folder_id, owner_user_id),
+                ).fetchone()
+            if not found:
                 raise KeyError(folder_id)
             try:
                 connection.execute(
@@ -183,18 +245,24 @@ class LocalStateStore:
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError("文件夹名称已存在") from exc
-        return self.asset_folder(folder_id) or {
+        return self.asset_folder(folder_id, owner_user_id) or {
             "id": folder_id,
             "name": normalized,
             "created_at": now,
             "updated_at": now,
         }
 
-    def delete_asset_folder(self, folder_id: str) -> bool:
+    def delete_asset_folder(self, folder_id: str, owner_user_id: str | None = None) -> bool:
         with self._lock, self._connect() as connection:
-            result = connection.execute(
-                "DELETE FROM asset_folders WHERE id = ?", (folder_id,)
-            )
+            if owner_user_id is None:
+                result = connection.execute(
+                    "DELETE FROM asset_folders WHERE id = ?", (folder_id,)
+                )
+            else:
+                result = connection.execute(
+                    "DELETE FROM asset_folders WHERE id = ? AND owner_user_id = ?",
+                    (folder_id, owner_user_id),
+                )
         return result.rowcount > 0
 
     def get_setting(self, key: str, default: str = "") -> str:
@@ -247,11 +315,12 @@ class LocalStateStore:
             "remote_disconnect_policy": self.get_setting(
                 "remote_disconnect_policy", "encrypt"
             ),
-            "bind_local_comfyui": self.get_setting("bind_local_comfyui", "0") == "1",
+            "bind_local_comfyui": self.get_setting("bind_local_comfyui", "1") == "1",
             "local_comfy_command": self.get_setting(
                 "local_comfy_command",
                 "{python} {script} --listen {host} --port {port}",
             ),
+            "eros_model_tier": self.get_setting("eros_model_tier", "auto") or "auto",
         }
         if include_secret:
             result["remote_records_key"] = self.get_setting("remote_records_key")
@@ -270,6 +339,7 @@ class LocalStateStore:
         remote_records_key: str | None = None,
         bind_local_comfyui: bool | None = None,
         local_comfy_command: str | None = None,
+        eros_model_tier: str | None = None,
     ) -> dict[str, Any]:
         bool_values = {
             "show_runtime_logs": show_runtime_logs,
@@ -295,6 +365,11 @@ class LocalStateStore:
             if not 1 <= len(command) <= 2000 or "\n" in command or "\r" in command:
                 raise ValueError("ComfyUI 启动命令长度必须为 1 至 2000 个字符，且不能包含换行")
             self.set_setting("local_comfy_command", command)
+        if eros_model_tier is not None:
+            tier = eros_model_tier.strip().lower()
+            if tier not in {"auto", "bf16", "int8", "w4a8-14gb"}:
+                raise ValueError("私密模型版本配置无效")
+            self.set_setting("eros_model_tier", tier)
         self.record_event("general_settings_updated")
         return self.general_settings()
 
@@ -665,6 +740,9 @@ class LocalStateStore:
         access_token: str,
         inbound_token: str,
         records_key: str = "",
+        peer_kind: str = "studio",
+        alternate_urls: list[str] | None = None,
+        owner_user_id: str = "",
     ) -> dict[str, Any]:
         if not device_id or device_id == self.device_id:
             raise ValueError("互联设备 ID 无效")
@@ -676,15 +754,19 @@ class LocalStateStore:
             if cached is None:
                 self.clear_unlocked_peer_key(device_id)
         now = utc_now()
+        alt_json = json.dumps(list(dict.fromkeys(alternate_urls or [])), ensure_ascii=False)
         with self._lock, self._connect() as connection:
             connection.execute(
                 "INSERT INTO peer_devices "
-                "(device_id, name, base_url, access_token, inbound_token_hash, records_key, records_key_id, created_at, updated_at, last_seen_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "(device_id, name, base_url, access_token, inbound_token_hash, records_key, records_key_id, "
+                "peer_kind, alternate_urls, owner_user_id, created_at, updated_at, last_seen_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(device_id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url, "
                 "access_token = excluded.access_token, inbound_token_hash = excluded.inbound_token_hash, "
                 "records_key = CASE WHEN excluded.records_key <> '' THEN excluded.records_key ELSE peer_devices.records_key END, "
                 "records_key_id = CASE WHEN excluded.records_key_id <> '' THEN excluded.records_key_id ELSE peer_devices.records_key_id END, "
+                "peer_kind = excluded.peer_kind, alternate_urls = excluded.alternate_urls, "
+                "owner_user_id = excluded.owner_user_id, "
                 "updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at",
                 (
                     device_id,
@@ -694,23 +776,34 @@ class LocalStateStore:
                     self.token_hash(inbound_token),
                     records_key,
                     records_key_id,
+                    peer_kind if peer_kind in {"studio", "client"} else "studio",
+                    alt_json,
+                    owner_user_id,
                     now,
                     now,
                     now,
                 ),
             )
         peer = self.peer(device_id)
-        self.record_event("peer_connected", peer_id=device_id, peer_name=name)
+        self.record_event("peer_connected", peer_id=device_id, peer_name=name, peer_kind=peer_kind)
         return peer or {}
 
-    def peers(self, include_secrets: bool = False) -> list[dict[str, Any]]:
+    def peers(self, include_secrets: bool = False, *, studio_only: bool = False) -> list[dict[str, Any]]:
         with self._lock, self._connect() as connection:
+            query = "SELECT * FROM peer_devices"
+            if studio_only:
+                query += " WHERE COALESCE(peer_kind, 'studio') = 'studio' AND base_url <> ''"
+            query += " ORDER BY name COLLATE NOCASE, device_id"
             rows = [
                 dict(row)
-                for row in connection.execute(
-                    "SELECT * FROM peer_devices ORDER BY name COLLATE NOCASE, device_id"
-                ).fetchall()
+                for row in connection.execute(query).fetchall()
             ]
+        for row in rows:
+            try:
+                row["alternate_urls"] = json.loads(row.get("alternate_urls") or "[]")
+            except (TypeError, json.JSONDecodeError):
+                row["alternate_urls"] = []
+            row.setdefault("peer_kind", "studio")
         if include_secrets:
             return rows
         for row in rows:
@@ -727,6 +820,11 @@ class LocalStateStore:
         if not row:
             return None
         result = dict(row)
+        try:
+            result["alternate_urls"] = json.loads(result.get("alternate_urls") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            result["alternate_urls"] = []
+        result.setdefault("peer_kind", "studio")
         if not include_secrets:
             result.pop("access_token", None)
             result.pop("inbound_token_hash", None)

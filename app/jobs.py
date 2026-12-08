@@ -42,7 +42,11 @@ def output_file_stem(job: dict[str, Any]) -> str:
 
 
 def output_file_name(job: dict[str, Any], suffix: str) -> str:
-    return f"{output_file_stem(job)}{suffix}"
+    stem = f"{output_file_stem(job)}{suffix}"
+    owner_uid = str(job.get("owner_user_id") or "").strip()
+    if owner_uid and re.fullmatch(r"user-[a-f0-9]{8,32}", owner_uid):
+        return f"{owner_uid}/{stem}"
+    return stem
 
 
 def create_video_preview(path: Path) -> Path | None:
@@ -184,6 +188,7 @@ class JobStore:
             del logs[:-200]
         stream_event = deepcopy(event)
         stream_event["_restricted"] = restricted
+        stream_event["_owner_user_id"] = str(job.get("owner_user_id") or "")
         self._events.append(stream_event)
         self._revision += 1
         self._record_change(job, "upsert")
@@ -218,10 +223,16 @@ class JobStore:
                 "job_id": job["id"],
                 "action": action,
                 "restricted": bool(job.get("request", {}).get("incognito")),
+                "owner_user_id": str(job.get("owner_user_id") or ""),
             }
         )
 
-    def changes_since(self, revision: int) -> dict[str, Any]:
+    def changes_since(
+        self,
+        revision: int,
+        *,
+        owner_user_id: str | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             current_revision = self._revision
             if revision > current_revision:
@@ -237,6 +248,11 @@ class JobStore:
             selected: dict[str, dict[str, Any]] = {}
             for change in self._changes:
                 if change["revision"] > revision:
+                    if (
+                        owner_user_id is not None
+                        and str(change.get("owner_user_id") or "") != owner_user_id
+                    ):
+                        continue
                     selected[change["job_id"]] = change
 
             jobs = []
@@ -250,6 +266,11 @@ class JobStore:
                     continue
                 job = self.public(job_id, include_logs=False)
                 if job:
+                    if (
+                        owner_user_id is not None
+                        and str(job.get("owner_user_id") or "") != owner_user_id
+                    ):
+                        continue
                     jobs.append(job)
 
             return {
@@ -350,11 +371,17 @@ class JobStore:
         self,
         job_id: str,
         queue_position: int | None = None,
+        *,
+        owner_user_id: str | None = None,
     ) -> dict[str, Any] | None:
         job = self.get(job_id)
         if not job:
             return None
-        if not job.get("request", {}).get("incognito"):
+        other_owner = (
+            owner_user_id is not None
+            and str(job.get("owner_user_id") or "") != owner_user_id
+        )
+        if not job.get("request", {}).get("incognito") and not other_owner:
             return self.public(job_id, queue_position, include_logs=False)
         status = job.get("status")
         public_job: dict[str, Any] = {
@@ -375,10 +402,15 @@ class JobStore:
         include_incognito: bool = False,
         scope: str | None = None,
         folder_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         with self._lock:
             jobs = list(self._jobs.values())
             jobs = [job for job in jobs if not job.get("remote_record_hidden")]
+            if owner_user_id is not None:
+                jobs = [
+                    job for job in jobs if str(job.get("owner_user_id") or "") == owner_user_id
+                ]
             resolved_scope = scope or ("all" if include_incognito else "normal")
             if resolved_scope == "normal":
                 jobs = [job for job in jobs if not job.get("request", {}).get("incognito")]
@@ -428,6 +460,7 @@ class JobStore:
         include_incognito: bool = False,
         scope: str | None = None,
         folder_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], int, int]:
         with self._lock:
             items, total = self.list(
@@ -438,10 +471,11 @@ class JobStore:
                 include_incognito,
                 scope,
                 folder_id,
+                owner_user_id=owner_user_id,
             )
             return items, total, self._revision
 
-    def jobs_in_folder(self, folder_id: str) -> list[dict[str, Any]]:
+    def jobs_in_folder(self, folder_id: str, owner_user_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             return [
                 deepcopy(job)
@@ -449,13 +483,19 @@ class JobStore:
                 if job.get("folder_id") == folder_id
                 and not job.get("remote_record_hidden")
                 and not job.get("request", {}).get("incognito")
+                and (
+                    owner_user_id is None
+                    or str(job.get("owner_user_id") or "") == owner_user_id
+                )
             ]
 
-    def folder_counts(self) -> dict[str | None, int]:
+    def folder_counts(self, owner_user_id: str | None = None) -> dict[str | None, int]:
         with self._lock:
             counts: dict[str | None, int] = {}
             for job in self._jobs.values():
                 if job.get("remote_record_hidden") or job.get("request", {}).get("incognito"):
+                    continue
+                if owner_user_id is not None and str(job.get("owner_user_id") or "") != owner_user_id:
                     continue
                 key = str(job["folder_id"]) if job.get("folder_id") else None
                 counts[key] = counts.get(key, 0) + 1
@@ -490,7 +530,7 @@ class JobStore:
         else:
             logger.info("H3 system: %s", text)
 
-    def logs(self, limit: int = 100) -> list[dict[str, Any]]:
+    def logs(self, limit: int = 100, *, owner_user_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             visible = []
             for stored_event in self._events:
@@ -498,14 +538,28 @@ class JobStore:
                     continue
                 if stored_event.get("_restricted"):
                     continue
+                ev_owner = str(stored_event.get("_owner_user_id") or "")
+                if (
+                    owner_user_id is not None
+                    and stored_event.get("job_id")
+                    and ev_owner != owner_user_id
+                ):
+                    continue
                 event = deepcopy(stored_event)
                 event.pop("_restricted", None)
+                event.pop("_owner_user_id", None)
                 visible.append(event)
 
             active_restricted = [
                 job
                 for job in self._jobs.values()
-                if job.get("request", {}).get("incognito")
+                if (
+                    job.get("request", {}).get("incognito")
+                    or (
+                        owner_user_id is not None
+                        and str(job.get("owner_user_id") or "") != owner_user_id
+                    )
+                )
                 and job.get("status") in {"queued", "running"}
             ]
             if active_restricted:
@@ -547,7 +601,7 @@ class JobStore:
                 or job.get("request", {}).get("proxy_source_device_id") == peer_device_id
             ]
 
-    def local_asset_jobs(self) -> list[dict[str, Any]]:
+    def local_asset_jobs(self, owner_user_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             return [
                 deepcopy(job)
@@ -555,7 +609,183 @@ class JobStore:
                 if job.get("status") == "completed"
                 and (job.get("result_path") or job.get("asset_deleted"))
                 and not job.get("request", {}).get("incognito")
+                and (
+                    owner_user_id is None
+                    or str(job.get("owner_user_id") or "") == owner_user_id
+                )
             ]
+
+    def job_storage_sizes(self, job: dict[str, Any]) -> tuple[int, int]:
+        """Return (output_bytes, upload_cache_bytes) for a single job."""
+        output_bytes = 0
+        raw_result = job.get("result_path")
+        if raw_result:
+            rp = Path(str(raw_result))
+            for candidate in (rp, rp.with_suffix(".json"), rp.with_name(f"{rp.stem}.preview.jpg")):
+                try:
+                    if candidate.is_file():
+                        output_bytes += candidate.stat().st_size
+                except OSError:
+                    pass
+        cache_bytes = 0
+        seen_files: set[Path] = set()
+        for raw_in in job.get("input_paths") or []:
+            try:
+                p = Path(str(raw_in)).resolve()
+                p.relative_to(self.data_dir)
+                if p.is_file() and p not in seen_files:
+                    seen_files.add(p)
+                    cache_bytes += p.stat().st_size
+            except (OSError, ValueError):
+                pass
+        upload_dir = self.data_dir / "uploads" / str(job.get("id") or "")
+        if upload_dir.is_dir():
+            try:
+                for p in upload_dir.rglob("*"):
+                    rp = p.resolve()
+                    if rp.is_file() and rp not in seen_files:
+                        seen_files.add(rp)
+                        cache_bytes += rp.stat().st_size
+            except OSError:
+                pass
+        return output_bytes, cache_bytes
+
+    def delete_upload_cache(self, job_id: str) -> int:
+        """Delete uploaded reference cache files for a terminal job and return freed bytes."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") not in TERMINAL_STATES:
+                return 0
+            _, cache_bytes = self.job_storage_sizes(job)
+            if cache_bytes <= 0 and not job.get("input_paths"):
+                return 0
+            for raw_path in job.get("input_paths") or []:
+                self._delete_data_path(Path(str(raw_path)))
+            self._delete_data_path(self.data_dir / "uploads" / job_id, directory=True)
+            job["input_paths"] = []
+            job["cache_cleared"] = True
+            self._persist(job)
+            self._revision += 1
+            self._record_change(job, "upsert")
+            return cache_bytes
+
+    def storage_breakdown(self, registered_users: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Compute per-user (plus unassigned) output artifact and upload cache sizes."""
+        buckets: dict[str, dict[str, Any]] = {
+            "": {
+                "user_id": "",
+                "username": "无账户归属（未登录）",
+                "is_unassigned": True,
+                "is_admin": False,
+                "job_count": 0,
+                "output_count": 0,
+                "output_bytes": 0,
+                "cache_count": 0,
+                "cache_bytes": 0,
+                "total_bytes": 0,
+            }
+        }
+        for u in registered_users:
+            uid = str(u["id"])
+            buckets[uid] = {
+                "user_id": uid,
+                "username": str(u["username"]),
+                "is_unassigned": False,
+                "is_admin": bool(u.get("is_admin")),
+                "job_count": 0,
+                "output_count": 0,
+                "output_bytes": 0,
+                "cache_count": 0,
+                "cache_bytes": 0,
+                "total_bytes": 0,
+            }
+
+        with self._lock:
+            all_jobs = [deepcopy(j) for j in self._jobs.values() if not j.get("remote_record_hidden")]
+
+        for job in all_jobs:
+            uid = str(job.get("owner_user_id") or "")
+            if uid not in buckets:
+                buckets[uid] = {
+                    "user_id": uid,
+                    "username": str(job.get("owner_username") or uid),
+                    "is_unassigned": False,
+                    "is_admin": False,
+                    "job_count": 0,
+                    "output_count": 0,
+                    "output_bytes": 0,
+                    "cache_count": 0,
+                    "cache_bytes": 0,
+                    "total_bytes": 0,
+                }
+            entry = buckets[uid]
+            entry["job_count"] += 1
+            out_b, cache_b = self.job_storage_sizes(job)
+            if out_b > 0:
+                entry["output_count"] += 1
+                entry["output_bytes"] += out_b
+            if cache_b > 0:
+                entry["cache_count"] += 1
+                entry["cache_bytes"] += cache_b
+            entry["total_bytes"] = entry["output_bytes"] + entry["cache_bytes"]
+
+        # Always list unassigned first, followed by registered accounts ordered by size desc then username
+        unassigned = buckets.pop("")
+        others = sorted(
+            buckets.values(),
+            key=lambda item: (-int(item["total_bytes"]), str(item["username"]).casefold()),
+        )
+        return [unassigned, *others]
+
+    def purge_user_storage(
+        self,
+        target_user_id: str,
+        *,
+        scope: str = "outputs",
+    ) -> dict[str, Any]:
+        """Delete artifacts ('outputs'), upload reference cache ('cache'), or both ('all') for a user."""
+        if scope not in {"outputs", "cache", "all"}:
+            raise ValueError("清理范围无效")
+        freed_output_bytes = 0
+        freed_cache_bytes = 0
+        deleted_outputs = 0
+        cleared_caches = 0
+        with self._lock:
+            matching_ids = [
+                str(j["id"])
+                for j in self._jobs.values()
+                if str(j.get("owner_user_id") or "") == target_user_id
+                and j.get("status") in TERMINAL_STATES
+                and not j.get("remote_record_hidden")
+            ]
+        for jid in matching_ids:
+            job = self.get(jid)
+            if not job:
+                continue
+            out_b, _ = self.job_storage_sizes(job)
+            if scope in {"outputs", "all"} and out_b > 0:
+                if job.get("request", {}).get("incognito"):
+                    if self.delete(jid):
+                        freed_output_bytes += out_b
+                        deleted_outputs += 1
+                    continue
+                if self.delete_artifacts(jid):
+                    freed_output_bytes += out_b
+                    deleted_outputs += 1
+            if scope in {"cache", "all"}:
+                freed = self.delete_upload_cache(jid)
+                if freed > 0:
+                    freed_cache_bytes += freed
+                    cleared_caches += 1
+        return {
+            "target_user_id": target_user_id,
+            "scope": scope,
+            "deleted_outputs": deleted_outputs,
+            "cleared_caches": cleared_caches,
+            "freed_output_bytes": freed_output_bytes,
+            "freed_cache_bytes": freed_cache_bytes,
+            "freed_total_bytes": freed_output_bytes + freed_cache_bytes,
+        }
 
     def protect_peer_jobs(
         self,
@@ -1341,7 +1571,7 @@ class JobManager:
             except ValueError:
                 return None
 
-    def queue_snapshot(self) -> list[dict[str, Any]]:
+    def queue_snapshot(self, *, owner_user_id: str | None = None) -> list[dict[str, Any]]:
         with self._condition:
             ids = list(self._order)
             running_ids = list(self._running_job_ids.values())
@@ -1349,12 +1579,12 @@ class JobManager:
                 running_ids.append(self._running_job_id)
         snapshot = []
         for running_id in running_ids:
-            running = self.store.queue_public(running_id)
+            running = self.store.queue_public(running_id, owner_user_id=owner_user_id)
             if running:
                 running["queue_position"] = 0
                 snapshot.append(running)
         for position, job_id in enumerate(ids, start=1):
-            job = self.store.queue_public(job_id, position)
+            job = self.store.queue_public(job_id, position, owner_user_id=owner_user_id)
             if job:
                 snapshot.append(job)
         return snapshot
@@ -1385,7 +1615,17 @@ class JobManager:
 
     def _is_cancelled(self, job_id: str) -> bool:
         job = self.store.get(job_id)
-        return bool(job and job.get("cancel_requested"))
+        if job is None:
+            return True
+        return bool(job.get("cancel_requested"))
+
+    def _safe_store_update(self, job_id: str, **changes: Any) -> dict[str, Any] | None:
+        if self.store.get(job_id) is None:
+            return None
+        try:
+            return self.store.update(job_id, **changes)
+        except KeyError:
+            return None
 
     def _claim_job(
         self, node_id: str, slot_index: int
@@ -1400,7 +1640,16 @@ class JobManager:
                     or slot_index >= node["capacity"]
                 ):
                     return None
-                if node["healthy"]:
+                can_prepare = bool(
+                    not node["healthy"]
+                    and getattr(self, "can_auto_prepare_node", None)
+                    and self.can_auto_prepare_node(node["config"])
+                )
+                any_comfy_healthy = any(
+                    n.get("healthy") and n.get("provider") == "comfyui" and not n.get("retired")
+                    for n in self._nodes.values()
+                )
+                if node["healthy"] or can_prepare:
                     for job_id in list(self._order):
                         if job_id in self._running_job_ids.values():
                             continue
@@ -1419,6 +1668,13 @@ class JobManager:
                         target_resource_id = runninghub_target_resource_id(target)
                         if not target_resource_id and target not in self._nodes:
                             target = "auto"
+                        if not node["healthy"]:
+                            # Only auto-boot an offline built-in node if explicitly targeted
+                            # or if target is auto and no other ComfyUI node is currently online.
+                            if target == "auto" and any_comfy_healthy:
+                                continue
+                            if target not in {"auto", node_id}:
+                                continue
                         if target_resource_id:
                             request_resource_id = str(
                                 job.get("request", {}).get("runninghub_resource_id") or ""
@@ -1510,24 +1766,38 @@ class JobManager:
                 engine = self._engines[slot_key]
 
                 def progress(percent: int, stage: str) -> None:
-                    current = self.store.get(job_id) or {}
+                    current = self.store.get(job_id)
+                    if current is None:
+                        return
                     progress_floor = (
                         int(current.get("progress") or 1)
                         if current.get("remote_checkpoint")
                         else 1
                     )
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         progress=max(progress_floor, min(99, percent)),
                         stage=stage,
                     )
 
                 def checkpoint_callback(checkpoint: dict[str, Any] | None) -> None:
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         remote_checkpoint=deepcopy(checkpoint),
                         remote_retry_count=0,
                     )
+
+                prepare_hook = getattr(self, "node_prepare_hook", None)
+                if callable(prepare_hook):
+                    prepare_hook(
+                        node["config"],
+                        job,
+                        progress,
+                        lambda: self._is_cancelled(job_id),
+                    )
+                    with self._condition:
+                        if node_id in self._nodes:
+                            self._nodes[node_id]["healthy"] = True
 
                 generate_parameters = inspect.signature(engine.generate).parameters
                 generate_kwargs: dict[str, Any] = {}
@@ -1541,8 +1811,15 @@ class JobManager:
                     lambda: self._is_cancelled(job_id),
                     **generate_kwargs,
                 )
+                if self.store.get(job_id) is None:
+                    # Job was removed/protected (e.g., peer revocation) during execution; discard output.
+                    try:
+                        Path(result).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    continue
                 if self._is_cancelled(job_id):
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         status="cancelled",
                         stage="已取消",
@@ -1556,7 +1833,7 @@ class JobManager:
                     if output_media_type and job.get("request", {}).get("provider") == "runninghub":
                         request_update = deepcopy(job["request"])
                         request_update["media_type"] = output_media_type
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         status="completed",
                         stage="生成完成",
@@ -1577,7 +1854,7 @@ class JobManager:
                     )
                     self._set_incognito_expiry(job_id)
             except InterruptedError:
-                self.store.update(
+                self._safe_store_update(
                     job_id,
                     status="cancelled",
                     stage="已取消",
@@ -1586,7 +1863,9 @@ class JobManager:
                 )
                 self._set_incognito_expiry(job_id)
             except Exception as exc:
-                current = self.store.get(job_id) or {}
+                current = self.store.get(job_id)
+                if current is None:
+                    continue
                 checkpoint = current.get("remote_checkpoint")
                 if (
                     checkpoint
@@ -1606,7 +1885,7 @@ class JobManager:
                             and not original_node_healthy
                         ):
                             request_update["comfy_node"] = "auto"
-                        self.store.update(
+                        self._safe_store_update(
                             job_id,
                             status="queued",
                             stage="远端任务已丢失，重新提交任务",
@@ -1630,7 +1909,7 @@ class JobManager:
                         continue
                     error_log = self.store.jobs_dir / f"{job_id}.log"
                     error_log.write_text(traceback.format_exc(), encoding="utf-8")
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         status="failed",
                         stage="生成失败",
@@ -1642,7 +1921,7 @@ class JobManager:
                     self._set_incognito_expiry(job_id)
                     continue
                 if checkpoint and getattr(exc, "retry_remote_checkpoint", False):
-                    self.store.update(
+                    self._safe_store_update(
                         job_id,
                         status="queued",
                         stage="远端服务暂时不可达，等待重新连接",
@@ -1654,7 +1933,7 @@ class JobManager:
                     continue
                 error_log = self.store.jobs_dir / f"{job_id}.log"
                 error_log.write_text(traceback.format_exc(), encoding="utf-8")
-                self.store.update(
+                self._safe_store_update(
                     job_id,
                     status="failed",
                     stage="生成失败",
@@ -1667,7 +1946,7 @@ class JobManager:
             finally:
                 billing = getattr(engine, "last_billing", None)
                 if isinstance(billing, dict):
-                    self.store.update(job_id, runninghub_billing=billing)
+                    self._safe_store_update(job_id, runninghub_billing=billing)
                     account_fields = (
                         "account_balance_coins",
                         "account_balance_money",

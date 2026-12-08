@@ -6,7 +6,7 @@
         "130",
         0
       ],
-      "filename_prefix": "video/MiniMax_H3_Ref2VA_FP8_NSFW_LoRA",
+      "filename_prefix": "video/MiniMax_10Eros_Max_Ref2VA_4Step",
       "format": "auto",
       "codec": "auto"
     },
@@ -77,11 +77,11 @@
     "class_type": "BasicScheduler",
     "inputs": {
       "model": [
-        "141",
+        "143",
         0
       ],
       "scheduler": "simple",
-      "steps": 20,
+      "steps": 4,
       "denoise": 1.0
     },
     "_meta": {
@@ -120,7 +120,7 @@
     "class_type": "BasicGuider",
     "inputs": {
       "model": [
-        "141",
+        "143",
         0
       ],
       "conditioning": [
@@ -135,11 +135,11 @@
   "127": {
     "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "minimax_h3_ref2va_pruned_fp8_scaled.safetensors",
+      "unet_name": "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
       "weight_dtype": "default"
     },
     "_meta": {
-      "title": "Load MiniMax H3 Ref2VA Pruned FP8 Scaled"
+      "title": "Load 10Eros-Max Turbo Hybrid (Auto-Selected)"
     }
   },
   "128": {
@@ -184,8 +184,8 @@
     "class_type": "MiniMaxH3ReferenceToVideo",
     "inputs": {
       "clip": [
-        "141",
-        1
+        "128",
+        0
       ],
       "vae": [
         "119",
@@ -195,7 +195,7 @@
         "120",
         0
       ],
-      "prompt": "subject_definitions:\n<Picture 1>: Reference image for subject identity and appearance.\n\nsummary:\n[reference generation] Generate a coherent audiovisual shot using the supplied references.\n\nretention_analysis:\n<Picture 1>: reference - preserve identity, proportions, colors, and key visual details.\n\ndetailed_description:\n[Shot 1] A stable continuous shot that follows the requested action while preserving the supplied reference identity and scene continuity. No text, subtitles, logos, or watermarks.\n\noverall_soundscape:\nNatural ambience and synchronized physical sounds.\n\nnon_diegetic_music:\nN/A",
+      "prompt": "Generate a coherent audiovisual shot using the supplied references.",
       "width": 864,
       "height": 480,
       "length": 124,
@@ -205,23 +205,18 @@
       "title": "MiniMax H3 Reference to Video"
     }
   },
-  "141": {
-    "class_type": "LoraLoaderBypass",
+  "143": {
+    "class_type": "MiniMaxH3SigmaShift",
     "inputs": {
       "model": [
         "127",
         0
       ],
-      "clip": [
-        "128",
-        0
-      ],
-      "lora_name": "NaughtyTimes-lora-MINIMAXH3.safetensors",
-      "strength_model": 0.5,
-      "strength_clip": 0.0
+      "shift_video": 6.0,
+      "shift_audio": 3.0
     },
     "_meta": {
-      "title": "H3 NSFW NaughtyTimes LoRA (Bypass)"
+      "title": "MiniMax H3 Sigma Shift 6/3"
     }
   }
 }

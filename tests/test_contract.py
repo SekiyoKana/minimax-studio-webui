@@ -25,11 +25,9 @@ from app.engine import (
 )
 from app.jobs import JobManager, JobStore, runninghub_target
 from app.main import align_frames, validate_execution_mode, validate_generation, validate_references
-from app.music_prompts import MUSIC3_ARRANGEMENT_SYSTEM_PROMPT, MUSIC3_LYRICS_SYSTEM_PROMPT
 from app.nodes import ComfyNodeConfig, NodeRegistry, parse_runninghub_resource_url
 from app.prompts import FL2VA_SYSTEM_PROMPT
 from app.ref2va_prompts import REF2VA_SYSTEM_PROMPT
-from app.tts_prompts import TTS_SYSTEM_PROMPT
 from app.runninghub import assign_media_fields, build_ai_app_schema, build_workflow_schema, normalize_parameters
 from app.settings import Settings
 
@@ -1128,6 +1126,14 @@ class ContractTests(unittest.TestCase):
                 "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json",
                 configured.comfy_ref2va_turbo_workflow,
             ),
+            comfy_turbo_4step_workflow=local_or_configured(
+                "H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json",
+                configured.comfy_turbo_4step_workflow,
+            ),
+            comfy_ref2va_turbo_4step_workflow=local_or_configured(
+                "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json",
+                configured.comfy_ref2va_turbo_4step_workflow,
+            ),
             comfy_sa_workflow=local_or_configured(
                 "H3Studio_minimax_h3_fl2va_fp8_sa_api.json",
                 configured.comfy_sa_workflow,
@@ -1136,6 +1142,10 @@ class ContractTests(unittest.TestCase):
                 "H3Studio_minimax_h3_ref2va_fp8_sa_api.json",
                 configured.comfy_ref2va_sa_workflow,
             ),
+            comfy_fl2va_nsfw_workflow=local_or_configured(
+                "H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json",
+                configured.comfy_fl2va_nsfw_workflow,
+            ),
             comfy_nsfw_workflow=local_or_configured(
                 "H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json",
                 configured.comfy_nsfw_workflow,
@@ -1143,10 +1153,6 @@ class ContractTests(unittest.TestCase):
             comfy_digital_human_workflow=local_or_configured(
                 "H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json",
                 configured.comfy_digital_human_workflow,
-            ),
-            comfy_music3_workflow=local_or_configured(
-                "H3Studio_minimax_music3_int8_api.json",
-                configured.comfy_music3_workflow,
             ),
         )
         engine = ComfyUIH3Engine(settings)
@@ -1200,35 +1206,48 @@ class ContractTests(unittest.TestCase):
             else:
                 self.assertNotIn("137", sa)
 
+        for variant in ("fl2va-fp8", "ref2va-fp8"):
+            turbo_4 = engine._load_workflow(variant, "turbo-lora", steps=4)
+            expected_lora_4 = (
+                "minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors"
+                if variant == "fl2va-fp8"
+                else "minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
+            )
+            self.assertEqual(turbo_4["124"]["inputs"]["steps"], 4)
+            self.assertEqual(turbo_4["142"]["inputs"]["lora_name"], expected_lora_4)
+            self.assertEqual(turbo_4["143"]["inputs"]["shift_video"], 6.0)
+            self.assertEqual(turbo_4["143"]["inputs"]["shift_audio"], 3.0)
+
+            nsfw = engine._load_workflow(variant, "h3-nsfw")
+            self.assertEqual(nsfw["127"]["class_type"], "UNETLoader")
+            self.assertEqual(
+                nsfw["127"]["inputs"]["unet_name"],
+                "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
+            )
+            self.assertEqual(nsfw["123"]["inputs"]["sampler_name"], "res_multistep")
+            self.assertEqual(nsfw["124"]["inputs"]["scheduler"], "simple")
+            self.assertEqual(nsfw["124"]["inputs"]["steps"], 4)
+            self.assertEqual(nsfw["143"]["class_type"], "MiniMaxH3SigmaShift")
+            self.assertEqual(nsfw["143"]["inputs"]["shift_video"], 6.0)
+            self.assertEqual(nsfw["143"]["inputs"]["shift_audio"], 3.0)
+            self.assertEqual(nsfw["143"]["inputs"]["model"], ["127", 0])
+            self.assertEqual(nsfw["124"]["inputs"]["model"], ["143", 0])
+            self.assertEqual(nsfw["126"]["inputs"]["model"], ["143", 0])
+            self.assertNotIn("141", nsfw)
+            self.assertNotIn("142", nsfw)
+
         with self.assertRaises(ValueError):
             engine._load_workflow("ref2va-fp8", "speed-cache")
-
-        nsfw = engine._load_workflow("ref2va-fp8", "h3-nsfw")
-        self.assertEqual(nsfw["141"]["class_type"], "LoraLoaderBypass")
-        self.assertEqual(
-            nsfw["141"]["inputs"]["lora_name"],
-            "NaughtyTimes-lora-MINIMAXH3.safetensors",
-        )
-        self.assertEqual(nsfw["141"]["inputs"]["strength_model"], 0.5)
-        self.assertEqual(nsfw["141"]["inputs"]["strength_clip"], 0.0)
-        self.assertEqual(nsfw["124"]["inputs"]["model"], ["141", 0])
-        self.assertEqual(nsfw["126"]["inputs"]["model"], ["141", 0])
-        self.assertEqual(nsfw["136"]["inputs"]["clip"], ["141", 1])
+        with self.assertRaises(ValueError):
+            engine._load_workflow("music3-int8", "music3")
+        with self.assertRaises(ValueError):
+            engine._load_workflow("ref2va-fp8", "tts")
 
         digital_human = engine._load_workflow("ref2va-fp8", "digital-human")
         self.assertEqual(digital_human["172"]["class_type"], "VRGDG_MiniMaxH3AudioDrive")
         self.assertEqual(digital_human["125"]["inputs"]["latent_image"], ["172", 0])
         self.assertEqual(digital_human["130"]["inputs"]["audio"], ["172", 1])
         self.assertNotIn("121", digital_human)
-
-        music3 = engine._load_workflow("music3-int8", "music3")
-        self.assertEqual(music3["6"]["inputs"]["unet_name"], "minimax_music3_dit_int8_convrot.safetensors")
-        self.assertEqual(music3["3"]["class_type"], "CLIPLoaderMultiGPU")
-        self.assertEqual(music3["3"]["inputs"]["type"], "minimax")
-        self.assertEqual(music3["3"]["inputs"]["device"], "cuda:0")
-        self.assertEqual(music3["9"]["inputs"]["steps"], 30)
-        self.assertEqual(music3["42"]["class_type"], "VAEDecodeAudioTiled")
-        self.assertEqual(music3["92"]["class_type"], "SaveAudio")
 
     def test_runninghub_engine_maps_job_parameters_to_node_info_list(self):
         workflow = {
@@ -1461,14 +1480,15 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             validate_generation(1344, 768, 5, 51, "vdn-h3")
         validate_execution_mode("h3-nsfw", "ref2va-fp8", True)
+        validate_execution_mode("h3-nsfw", "fl2va-fp8", True)
         validate_execution_mode("turbo-lora", "fl2va-fp8", False)
         validate_execution_mode("turbo-lora", "ref2va-fp8", False)
         with self.assertRaises(HTTPException) as normal_context:
             validate_execution_mode("h3-nsfw", "ref2va-fp8", False)
         self.assertEqual(normal_context.exception.status_code, 403)
-        with self.assertRaises(HTTPException) as fl2va_context:
-            validate_execution_mode("h3-nsfw", "fl2va-fp8", True)
-        self.assertEqual(fl2va_context.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as normal_fl_context:
+            validate_execution_mode("h3-nsfw", "fl2va-fp8", False)
+        self.assertEqual(normal_fl_context.exception.status_code, 403)
         with self.assertRaises(HTTPException) as retired_context:
             validate_execution_mode("speed-cache", "ref2va-fp8", False)
         self.assertEqual(retired_context.exception.status_code, 422)
@@ -1479,12 +1499,11 @@ class ContractTests(unittest.TestCase):
             validate_execution_mode("digital-human", "fl2va-fp8", False)
         self.assertEqual(fl2va_context.exception.status_code, 422)
 
-    def test_music3_mode_requires_music3_model(self):
-        validate_execution_mode("music3", "music3-int8", False)
-        with self.assertRaises(HTTPException):
-            validate_execution_mode("music3", "fl2va-fp8", False)
-        with self.assertRaises(HTTPException):
-            validate_execution_mode("native", "music3-int8", False)
+    def test_retired_standalone_audio_modes_are_rejected(self):
+        for mode, variant in (("music3", "music3-int8"), ("music3", "fl2va-fp8"), ("tts", "ref2va-fp8"), ("native", "music3-int8")):
+            with self.assertRaises(HTTPException) as ctx:
+                validate_execution_mode(mode, variant, False)
+            self.assertEqual(ctx.exception.status_code, 422)
 
     def test_speed_cache_is_removed_from_frontend_and_service(self):
         project_root = Path(__file__).resolve().parents[1]
@@ -1500,12 +1519,12 @@ class ContractTests(unittest.TestCase):
         self.assertIn('option value="turbo-lora"', index)
         self.assertIn('option value="turbo-lora">8-step LoRA · 1.0', index)
         self.assertNotIn('id="newTaskButton"', index)
-        self.assertIn('el("steps").disabled = upscale || music3 || digitalHuman || h3Sa || runningHub;', app_js)
+        self.assertIn('el("steps").disabled = upscale || digitalHuman || h3Sa || runningHub;', app_js)
         self.assertIn('option value="h3-sa">MiniMax H3 SA · Sol-Attn', index)
         self.assertIn('option value="vdn-h3">VDN-H3 · Video Delta Net', index)
         self.assertIn('vdnH3: "VDN-H3 · Video Delta Net"', app_js)
         self.assertIn('vdnH3 ? "50"', app_js)
-        self.assertIn('const steps = upscale ? 1 : isMusic3() ? 30 : isH3SA() ? 8 : isDigitalHuman() ? 20 : Number(el("steps").value);', app_js)
+        self.assertIn('const steps = upscale ? 1 : isH3SA() ? 8 : isDigitalHuman() ? 20 : Number(el("steps").value);', app_js)
         self.assertIn('id="saTau"', index)
         self.assertIn('function readSaParameters()', app_js)
         self.assertIn('id="duration" type="number"', index)
@@ -1513,7 +1532,7 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn('const H3_SA_DURATIONS', app_js)
         self.assertIn('const accelerated = selectedExecutionMode() === "turbo-lora";', app_js)
         self.assertIn('accelerated ? String(turboSteps) : "10"', app_js)
-        self.assertIn('upscale || music3 || digitalHuman || h3Sa', app_js)
+        self.assertIn('upscale || digitalHuman || h3Sa', app_js)
         self.assertIn('const turboSteps = selectedTurboSteps();', app_js)
         self.assertNotIn("H3_COMFY_TURBO_WORKFLOW", deployment)
         self.assertNotIn("H3_COMFY_REF2VA_TURBO_WORKFLOW", deployment)
@@ -1535,118 +1554,34 @@ class ContractTests(unittest.TestCase):
         self.assertIn('视频长度由驱动音频长度决定', index)
         self.assertIn('class="control-tooltip"', index)
         self.assertIn('el("durationHint").hidden = !digitalHuman;', app_js)
-        self.assertIn('upscale || music3 || digitalHuman || h3Sa', app_js)
+        self.assertIn('upscale || digitalHuman || h3Sa', app_js)
         self.assertNotIn("H3_COMFY_DIGITAL_HUMAN_WORKFLOW", environment)
 
-    def test_tts_frontend_and_prompt_contract(self):
+    def test_standalone_audio_is_removed_while_composer_contracts_remain(self):
         project_root = Path(__file__).resolve().parents[1]
         index = (project_root / "static" / "index.html").read_text(encoding="utf-8")
         app_js = (project_root / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('option value="tts">H3 TTS · 人物语音', index)
-        self.assertIn('tts: "H3 TTS · Character voice"', app_js)
-        self.assertIn('const [width, height] = isTTS() ? [32, 32] : getDimensions();', app_js)
-        self.assertIn('return { image: 0, video: 0, audio: 3 };', app_js)
+        self.assertNotIn('option value="tts"', index)
+        self.assertNotIn('option value="music3"', index)
+        self.assertNotIn('option value="music3-int8"', index)
+        self.assertNotIn('id="writeLyrics"', index)
+        self.assertNotIn('/api/v1/music/assist', app_js)
         self.assertIn('data-asset-input', app_js)
         self.assertIn('data-job-action="input"', app_js)
         self.assertIn('application/x-h3-asset-job', app_js)
         self.assertIn('id="reuseOutputAssetDetail"', index)
-        for heading in (
-            "subject_definitions:",
-            "summary:",
-            "retention_analysis:",
-            "detailed_description:",
-            "overall_soundscape:",
-            "non_diegetic_music:",
-        ):
-            self.assertIn(heading, TTS_SYSTEM_PROMPT)
-        self.assertIn("<Audio N>", TTS_SYSTEM_PROMPT)
-        self.assertIn("<d>[语言]", TTS_SYSTEM_PROMPT)
-
-    def test_tts_workflow_is_audio_only(self):
-        engine = ComfyUIH3Engine(Settings())
-        workflow = engine._load_workflow("ref2va-fp8", "tts")
-        self.assertEqual(workflow["92"]["class_type"], "SaveAudio")
-        self.assertEqual(workflow["92"]["inputs"]["audio"], ["121", 0])
-        self.assertEqual(workflow["121"]["class_type"], "VAEDecodeAudio")
-        self.assertNotIn("122", workflow)
-        self.assertNotIn("130", workflow)
-        job = {
-            "id": "tts-test",
-            "request": {
-                "model_variant": "ref2va-fp8",
-                "execution_mode": "tts",
-                "prompt": "A warm adult voice speaks a short dialogue.",
-                "width": 864,
-                "height": 480,
-                "num_frames": 124,
-                "steps": 20,
-                "seed": 789,
-                "references": [{"type": "audio"}, {"type": "audio"}],
-            },
-        }
-        built = engine._build_workflow(
-            job,
-            [
-                "minimax-studio-webui/tts-test/01_audio.wav",
-                "minimax-studio-webui/tts-test/02_audio.wav",
-            ],
-        )
-        self.assertEqual(built["136"]["inputs"]["width"], 32)
-        self.assertEqual(built["136"]["inputs"]["height"], 32)
-        self.assertEqual(built["136"]["inputs"]["ref_audios.ref_audio_0"], ["200", 0])
-        self.assertEqual(built["136"]["inputs"]["ref_audios.ref_audio_1"], ["201", 0])
-        zero_sample_job = {
-            "id": "tts-zero-sample-test",
-            "request": {
-                **job["request"],
-                "prompt": "Generate an adult female voice from the described traits.",
-                "references": [],
-            },
-        }
-        zero_sample = engine._build_workflow(zero_sample_job, [])
-        self.assertEqual(zero_sample["136"]["inputs"]["width"], 32)
-        self.assertFalse(any(key.startswith("ref_audios.") for key in zero_sample["136"]["inputs"]))
-
-    def test_music3_frontend_contract(self):
-        project_root = Path(__file__).resolve().parents[1]
-        index = (project_root / "static" / "index.html").read_text(encoding="utf-8")
-        app_js = (project_root / "static" / "app.js").read_text(encoding="utf-8")
-
-        self.assertIn('option value="music3-int8"', index)
-        self.assertIn('option value="music3" id="music3ExecutionOption"', index)
-        self.assertIn('id="lyrics"', index)
-        self.assertIn("MUSIC3_DURATIONS = [30, 60, 120, 180, 240, 300]", app_js)
-        self.assertIn('data.append("lyrics"', app_js)
-        self.assertIn('<option value="music3-int8">Music3 INT8</option>', index)
         self.assertIn('id="comfyNode"', index)
         self.assertIn('data.append("comfy_node"', app_js)
         self.assertIn('new EventSource(`/api/v1/events?since=', app_js)
         self.assertIn('function applyJobUpsert(job)', app_js)
         self.assertNotIn('await Promise.all([loadAssets(), refreshConversation(), checkHealth()])', app_js)
-        self.assertIn('id="writeLyrics"', index)
         self.assertIn('id="optimizePromptLabel"', index)
-        self.assertIn('music3 ? "优化曲风" : tts ? "优化 TTS 对话提示词" : "优化提示词"', app_js)
         self.assertIn('id="mentionTrigger"', index)
         self.assertIn('data-mention-reference', app_js)
         self.assertIn('insertReferenceMention', app_js)
         self.assertIn('function textareaCaretRect(textarea)', app_js)
         self.assertIn('function handleMentionKeydown(event)', app_js)
         self.assertIn('max-height: min(320px, 48dvh)', (project_root / "static" / "styles.css").read_text(encoding="utf-8"))
-        self.assertIn('async function assistMusic(task)', app_js)
-        self.assertIn('fetch("/api/v1/music/assist"', app_js)
-        self.assertIn('assistMusic("arrangement")', app_js)
-        self.assertIn('assistMusic("lyrics")', app_js)
-
-    def test_music3_assistant_prompts_follow_caption_contract(self):
-        arrangement = MUSIC3_ARRANGEMENT_SYSTEM_PROMPT
-        lyrics = MUSIC3_LYRICS_SYSTEM_PROMPT
-        for heading in ("### Global Metadata", "### Vocal Details", "### Arrangement"):
-            self.assertIn(heading, arrangement)
-        self.assertIn("Never quote, paraphrase, summarize, translate, or reproduce lyric lines", arrangement)
-        self.assertIn("For an instrumental request, return only [Instrumental]", lyrics)
-        self.assertIn("[Verse]", lyrics)
-        self.assertIn("[Chorus]", lyrics)
-        self.assertNotIn("### Arrangement", lyrics)
 
     def test_nsfw_frontend_option_is_incognito_only(self):
         project_root = Path(__file__).resolve().parents[1]
@@ -2142,46 +2077,6 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(workflow["172"]["inputs"]["source_audio"], ["171", 0])
         self.assertEqual(workflow["130"]["inputs"]["audio"], ["172", 1])
 
-    def test_music3_workflow_uses_description_lyrics_and_duration(self):
-        engine = ComfyUIH3Engine(Settings())
-        job = {
-            "id": "music3-test",
-            "request": {
-                "model_variant": "music3-int8",
-                "execution_mode": "music3",
-                "prompt": "Mandarin synth-pop with bright female vocals.",
-                "lyrics": "[Verse]\nCity lights\n\n[Chorus]\nRun into dawn",
-                "duration": 120,
-                "steps": 30,
-                "seed": 1234,
-                "references": [],
-            },
-            "input_paths": [],
-        }
-
-        workflow = engine._build_workflow(job, [], "cuda:1")
-
-        self.assertEqual(workflow["13"]["inputs"]["caption"], job["request"]["prompt"])
-        self.assertEqual(workflow["13"]["inputs"]["lyrics"], job["request"]["lyrics"])
-        self.assertEqual(workflow["13"]["inputs"]["max_duration"], 120)
-        self.assertTrue(workflow["13"]["inputs"]["force_duration"])
-        self.assertEqual(workflow["13"]["inputs"]["seed"], 1234)
-        self.assertEqual(workflow["9"]["inputs"]["seed"], 1234)
-        self.assertEqual(workflow["92"]["inputs"]["filename_prefix"], "minimax-studio-webui/music3-test")
-        self.assertEqual(workflow["3"]["inputs"]["device"], "cuda:1")
-
-    def test_music3_uses_cuda_device_reported_by_selected_comfy_node(self):
-        stats = {
-            "devices": [
-                {"name": "cuda:1 NVIDIA GeForce RTX 4090", "type": "cuda", "index": 1}
-            ]
-        }
-        self.assertEqual(ComfyUIH3Engine._comfy_cuda_device(stats), "cuda:1")
-        with self.assertRaisesRegex(RuntimeError, "未报告 CUDA 设备"):
-            ComfyUIH3Engine._comfy_cuda_device(
-                {"devices": [{"name": "cpu", "type": "cpu", "index": 0}]}
-            )
-
     def test_generation_and_reference_limits(self):
         for duration in (1, 15):
             for steps in (4, 10, 50):
@@ -2212,17 +2107,6 @@ class ContractTests(unittest.TestCase):
             delivered = sum(parts) - (len(parts) - 1) * engine.H3_CONTEXT_FRAMES
             self.assertEqual(delivered, frames)
             self.assertTrue(all(part <= engine.H3_MAX_SEGMENT_FRAMES and part % 17 == 5 for part in parts))
-        validate_generation(0, 0, 300, 30, "music3")
-        for duration, steps in ((0.99, 30), (300.01, 30), (60, 29)):
-            with self.assertRaises(HTTPException):
-                validate_generation(0, 0, duration, steps, "music3")
-        validate_references("music3-int8", [], "music3")
-        with self.assertRaises(HTTPException):
-            validate_references("music3-int8", ["audio"], "music3")
-        validate_references("ref2va-fp8", [], "tts")
-        validate_references("ref2va-fp8", ["audio"] * 3, "tts")
-        with self.assertRaises(HTTPException):
-            validate_references("ref2va-fp8", ["audio"] * 4, "tts")
         validate_references(
             "ref2va-fp8",
             ["image"] * 9 + ["video"] * 3 + ["audio"] * 3,
@@ -2276,42 +2160,6 @@ class ContractTests(unittest.TestCase):
 
             self.assertEqual(result.read_bytes(), b"test-video")
             self.assertFalse(source.exists())
-
-    def test_music3_result_becomes_api_managed_flac(self):
-        with TemporaryDirectory() as temp:
-            root = Path(temp) / "api"
-            comfy_output = Path(temp) / "comfy-output"
-            source = comfy_output / "minimax-studio-webui" / "music3-test_00001_.flac"
-            source.parent.mkdir(parents=True)
-            source.write_bytes(b"test-flac")
-            settings = Settings(root=root, comfy_output_dir=comfy_output)
-            settings.ensure_directories()
-            engine = ComfyUIH3Engine(settings)
-            history = {
-                "status": {"completed": True, "status_str": "success"},
-                "outputs": {
-                    "92": {
-                        "audio": [
-                            {
-                                "filename": source.name,
-                                "subfolder": "minimax-studio-webui",
-                                "type": "output",
-                            }
-                        ]
-                    }
-                },
-            }
-            job = {
-                "id": "music3-test",
-                "request": {"model_variant": "music3-int8", "prompt": "test"},
-            }
-
-            result = engine._copy_result(job, history)
-
-            self.assertEqual(result.suffix, ".flac")
-            self.assertEqual(result.read_bytes(), b"test-flac")
-            self.assertFalse(source.exists())
-            self.assertTrue(result.with_suffix(".json").exists())
 
     def test_comfy_engine_releases_vram_after_each_job(self):
         engine = ComfyUIH3Engine(Settings(comfy_url="http://comfy.test:8188"))

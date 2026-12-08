@@ -262,40 +262,6 @@ curl -X POST http://127.0.0.1:8193/api/v1/generations \
 
 `duration` 为兼容表单协议保留，任务参数会使用驱动音频的实际时长。
 
-## 创建 Music3 音乐任务
-
-`prompt` 描述曲风、情绪、速度、调式、乐器、人声与编曲。`lyrics` 支持 `[Intro]`、`[Verse]`、`[Chorus]`、`[Bridge]`、`[Instrumental]` 和 `[Outro]` 等段落标签。纯音乐可填写 `[Instrumental]`。
-
-```bash
-curl -X POST http://127.0.0.1:8193/api/v1/generations \
-  -F 'prompt=Mandarin synth-pop, 112 BPM, bright female vocal, analog bass, wide chorus, polished studio mix.' \
-  -F $'lyrics=[Verse]\n城市灯光落在雨里\n\n[Chorus]\n和我一起奔向清晨' \
-  -F 'model_variant=music3-int8' \
-  -F 'execution_mode=music3' \
-  -F 'duration=60' \
-  -F 'steps=30'
-```
-
-Music3 最大时长为 300 秒。API 任务启用强制时长模式，在请求时长达到前屏蔽模型结束标记，产物长度按请求时长生成。产物格式为 32 kHz、16-bit、立体声 FLAC。
-
-## 创建 H3 TTS 人物语音任务
-
-TTS 模式输入人物年龄、性格、说话方式和完整对白，可上传 0 至 3 段音频作为说话者音色参考。未上传音频时，声音根据提示词中的人物特征生成。多说话者对白应在提示词中明确 `(S1)`、`(S2)`；存在音频参考时再标注对应的 `<Audio N>`。服务固定工作流尺寸为 32×32，仅输出 FLAC 音频。
-
-```bash
-curl -X POST http://127.0.0.1:8193/api/v1/generations \
-  -F 'prompt=(S1) 成年女性，语速平稳，语气克制。<d>[中文] 你好，今天我们开始录音。</d>' \
-  -F 'reference_manifest=[{"type":"audio"},{"type":"audio"}]' \
-  -F 'references=@speaker-1.wav;type=audio/wav' \
-  -F 'references=@speaker-2.wav;type=audio/wav' \
-  -F 'model_variant=ref2va-fp8' \
-  -F 'execution_mode=tts' \
-  -F 'duration=5' \
-  -F 'steps=20'
-```
-
-`width` 和 `height` 即使在请求中提供也会被服务改为 32。TTS 时长范围为 1 至 15 秒，采样步数范围为 4 至 50。提示词优化接口传入 `execution_mode=tts` 时，返回六段式英文 H3 TTS 提示词，对白保持原始语言和原文。
-
 ## 查询任务
 
 ```bash
@@ -359,9 +325,7 @@ curl -N http://127.0.0.1:8193/api/v1/events
 
 无痕任务在公共日志中不返回任务标识、标题、提示词和参考素材信息。
 
-## Music3 AI 编曲与写词
-
-`/api/v1/music/assist` 使用配置的 OpenAI Chat Completions 兼容服务。`arrangement` 严格遵循 MiniMax Music3 官方 `music-caption-rewriter` Skill，返回包含 `### Global Metadata`、`### Vocal Details` 和 `### Arrangement` 的英文 Structured Caption。歌词正文仅用于情绪和段落指令分析，不会被复述。`lyrics` 返回带 `[Verse]`、`[Chorus]` 等标签的原创歌词，结果可直接放入 Music3 任务的 `lyrics` 字段。
+## AI 提示词优化服务配置
 
 AI 服务配置写入本机 `data/config.db`：
 
@@ -369,19 +333,6 @@ AI 服务配置写入本机 `data/config.db`：
 curl -X PATCH http://127.0.0.1:8193/api/v1/settings/ai \
   -H 'Content-Type: application/json' \
   -d '{"enabled":true,"base_url":"https://api.openai.com/v1","model":"gpt-4.1-mini","api_key":"YOUR_OPENAI_API_KEY"}'
-```
-
-```bash
-curl -N -X POST http://127.0.0.1:8193/api/v1/music/assist \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "task":"arrangement",
-    "prompt":"中文城市流行，夜间氛围，克制的女声，合成器与电钢琴，副歌扩大声场",
-    "lyrics":"[Verse]\n雨落在玻璃上\n\n[Chorus]\n和我走进天亮",
-    "duration":120,
-    "base_url":"https://api.openai.com/v1",
-    "model":"gpt-4.1-mini"
-  }'
 ```
 
 将请求中的 `task` 改为 `lyrics` 可生成原创分段歌词。提示词接口读取本机 SQLite 中已保存的 API Key。

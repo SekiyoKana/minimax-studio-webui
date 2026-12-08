@@ -35,15 +35,12 @@ WORKFLOW_SHA256 = {
     "H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json": "f95ba15e1d775535292f6baae25a87cb393d52ab4763780993830b90848ecd76",
     "H3Studio_minimax_h3_ref2va_fp8_sa_api.json": "f79d53fea723eb0f4fdde03efd4c212a73d1096084172c0259cec428efaa23ef",
     "H3Studio_minimax_h3_ref2va_fp8_scaled_api.json": "dcd2db8828bb631abd6ff3707d545037047815dc54743d1fab2f98ac53749561",
-    "H3Studio_minimax_h3_ref2va_fp8_tts_api.json": "e5dd94e0e21e6b614ff1ba5837c8be211726793627d23dbe6b642a4d08bb7baf",
     "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json": "8100999f681895992d471e2f08c2c070b7c67fbf87e40f983968b88859829dcc",
-    "H3Studio_minimax_music3_int8_api.json": "d3915167d6fd0077066705a48070f933705a4fa8dde51154a4ee1be23c881ed9",
 }
 
 PROFILE_MODEL_IDS = {
     "h3-fl2va": {"fl2va-fp8", "qwen3vl-text-encoder", "audio-vae", "video-vae", "turbo-lora"},
     "h3-ref2va": {"ref2va-fp8", "qwen3vl-text-encoder", "audio-vae", "video-vae", "ref2va-turbo-lora"},
-    "music3": {"music3-dit-int8", "music3-text-encoder-int8", "music3-dav"},
 }
 
 NODE_DIRS = {
@@ -117,7 +114,6 @@ class Assets:
         required = {
             "model-manifest.json",
             "comfyui_nodes/manifest.json",
-            "patches/comfyui-music3-force-duration.patch",
             *(f"workflows/{name}" for name in WORKFLOW_SHA256),
         }
         missing = sorted(required - self.members)
@@ -242,9 +238,7 @@ def recommended_profile(gpus: list[dict[str, Any]]) -> tuple[str, str]:
     memory_mib = max((gpu["memory_mib"] for gpu in gpus), default=0)
     if memory_mib >= 23000:
         return "h3-fl2va", "检测到 24 GB 级 NVIDIA GPU；选择项目已验证的 H3 FL2VA 8 步方案。"
-    if memory_mib >= 15000:
-        return "music3", "检测到 16 GB 级 NVIDIA GPU；选择体积更小的 Music3 INT8。该显存建议未在本项目基线上验证。"
-    return "none", "未检测到 NVIDIA GPU，或显存低于 16 GB；只安装 ComfyUI、节点和工作流，不自动下载模型。"
+    return "none", "未检测到 24 GB 级 NVIDIA GPU；只安装 ComfyUI、节点和工作流，模型将按需下载。"
 
 
 def profile_models(profile: str, model_manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -289,7 +283,7 @@ def provider_url(provider: str, model: dict[str, Any]) -> str | None:
 
 def benchmark_providers(models: list[dict[str, Any]]) -> tuple[list[str], dict[str, tuple[bool, float, str]]]:
     probe_model = next(
-        (model for model in models if model["id"] in {"fl2va-fp8", "ref2va-fp8", "music3-dit-int8"}),
+        (model for model in models if model["id"] in {"fl2va-fp8", "ref2va-fp8"}),
         None,
     )
     if not probe_model:
@@ -647,7 +641,6 @@ def selected_workflows(profile: str, linux_cuda: bool) -> list[str]:
         "H3Studio_minimax_h3_ref2va_fp8_scaled_api.json",
         "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json",
         "H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json",
-        "H3Studio_minimax_h3_ref2va_fp8_tts_api.json",
         "H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json",
     ]
     if linux_cuda:
@@ -657,10 +650,8 @@ def selected_workflows(profile: str, linux_cuda: bool) -> list[str]:
         return fl2va
     if profile == "h3-ref2va":
         return ref2va
-    if profile == "music3":
-        return ["H3Studio_minimax_music3_int8_api.json"]
     if profile in {"full", "none"}:
-        return fl2va + ref2va + ["H3Studio_minimax_music3_int8_api.json"]
+        return fl2va + ref2va
     return []
 
 
@@ -668,8 +659,6 @@ def selected_nodes(profile: str, linux_cuda: bool) -> set[str]:
     nodes: set[str] = set()
     if profile in {"h3-ref2va", "full", "none"}:
         nodes.update({"ComfyUI-VideoHelperSuite-993082e.zip", "comfyui-minimax-h3-audio-drive-de65ec5.zip", "ComfyUI-YCNodes-MiniMax-H3-ba2ec50.zip", "Comfyui_Minimax_h3_latent_Upscaler-52a48af.zip"})
-    if profile in {"music3", "full", "none"}:
-        nodes.add("ComfyUI-MultiGPU-62f98ed.zip")
     if linux_cuda and profile in {"h3-fl2va", "h3-ref2va", "full", "none"}:
         nodes.update({"ComfyUI-YCNodes-MiniMax-H3-ba2ec50.zip", "Comfyui_Minimax_h3_latent_Upscaler-52a48af.zip", "ComfyUI-SolAttn_triton-842c4ea.zip"})
     return nodes
@@ -719,7 +708,7 @@ def plan_model_downloads(models: list[dict[str, Any]], comfy_root: Path) -> tupl
 def main() -> int:
     parser = argparse.ArgumentParser(description="在 Windows 或 Linux 安装 MiniMax H3 Studio 的 ComfyUI 资源。")
     parser.add_argument("--comfy-root", type=Path, help="ComfyUI 根目录；省略时交互输入")
-    parser.add_argument("--model-profile", choices=("auto", "h3-fl2va", "h3-ref2va", "music3", "full", "none"), default="auto")
+    parser.add_argument("--model-profile", choices=("auto", "h3-fl2va", "h3-ref2va", "full", "none"), default="auto")
     parser.add_argument("--model-provider", choices=("auto", "modelscope", "huggingface", "hf-mirror"), default="auto")
     parser.add_argument("--resource-archive", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--yes", action="store_true", help="兼容旧命令；安装过程默认直接执行")
@@ -769,13 +758,10 @@ def main() -> int:
     linux_cuda = sys.platform.startswith("linux") and bool(gpus)
     workflows = selected_workflows(profile, linux_cuda)
     nodes = selected_nodes(profile, linux_cuda)
-    need_music_patch = "music3" in model_ids or profile in {"full", "none"}
     say(f"模型方案: {profile} | 需要下载 {human_size(total_bytes)}")
     say(f"导入工作流: {len(workflows)} 个 | 安装自定义节点: {len(nodes)} 个")
     if "h3-fl2va" == profile:
         say("注意: H3 FP8 + NVFP4 文本编码器的项目最低验证配置为 24 GB 显存、64 GB 内存、100 GB SSD 可用空间。")
-    if profile == "music3" and (not gpus or max(gpu["memory_mib"] for gpu in gpus) < 23000):
-        say("注意: Music3 INT8 方案的 16 GB 显存门槛是基于模型文件体积的建议值，未在本项目最低配置中单独验证。")
     if os.name == "nt" and profile in {"h3-fl2va", "h3-ref2va", "full"}:
         say("Windows 不导入依赖 Triton 的 H3 SA 工作流；其余选定工作流使用跨平台节点。")
     if profile == "none":
@@ -804,13 +790,11 @@ def main() -> int:
         if not (comfy_root / "main.py").is_file():
             raise InstallError("ComfyUI 主程序解压后未找到 main.py。")
 
-    has_h3_workflows = any(name.startswith("minimax_h3_") for name in workflows)
+    has_h3_workflows = any(name.startswith("minimax_h3_") or name.startswith("H3Studio_minimax_h3_") for name in workflows)
     if has_h3_workflows:
         core_nodes = comfy_root / "comfy_api_nodes" / "nodes_minimax.py"
         if not core_nodes.is_file():
             raise InstallError("现有 ComfyUI 缺少 MiniMax H3 核心节点 (comfy_api_nodes/nodes_minimax.py)。为避免覆盖用户安装，请用空目录安装固定版 ComfyUI，或先升级现有 ComfyUI。")
-    if need_music_patch:
-        apply_music3_patch(assets, comfy_root)
 
     is_new = not existing_comfy
     python_path, _ = find_comfy_python(comfy_root, is_new)

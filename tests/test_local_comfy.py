@@ -28,7 +28,11 @@ from app.local_comfy import (
 )
 
 STUB_SERVER = (
-    "import http.server, sys\n"
+    "import http.server, socketserver, sys\n"
+    "class Server(http.server.ThreadingHTTPServer):\n"
+    "    def server_bind(self):\n"
+    "        socketserver.TCPServer.server_bind(self)\n"
+    "        self.server_name, self.server_port = self.server_address[:2]\n"
     "class Handler(http.server.BaseHTTPRequestHandler):\n"
     "    def do_GET(self):\n"
     "        body = b'{}'\n"
@@ -40,7 +44,7 @@ STUB_SERVER = (
     "    def log_message(self, *args):\n"
     "        pass\n"
     "port = int(sys.argv[sys.argv.index('--port') + 1])\n"
-    "http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()\n"
+    "Server(('127.0.0.1', port), Handler).serve_forever()\n"
 )
 
 
@@ -263,8 +267,9 @@ class ShutdownTests(unittest.TestCase):
             return int(probe.getsockname()[1])
 
     def _reachable(self, port: int) -> bool:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as response:
+            with opener.open(f"http://127.0.0.1:{port}/", timeout=1) as response:
                 return int(response.status) < 500
         except (urllib.error.URLError, OSError, ValueError):
             return False

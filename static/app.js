@@ -84,7 +84,16 @@ const state = {
   runtimeRevision: "",
   localRuntime: { logs: [], queue: [], nodes: [] },
   peerRuntime: {},
-  generalSettings: { show_runtime_logs: true, show_peering: true, backup_outputs: false, auto_compress_large_images: true, remote_disconnect_policy: "encrypt" },
+  generalSettings: { show_runtime_logs: true, show_peering: true, backup_outputs: false, auto_compress_large_images: true, remote_disconnect_policy: "encrypt", eros_model_tier: "auto" },
+  currentUser: null,
+  accountToken: "",
+  accountMode: "login",
+  accountGateBlocking: false,
+  accountGateResolver: null,
+  storageSummary: null,
+  pendingPurge: null,
+  nearbyPeers: [],
+  builtinPreparingNodes: new Set(),
   conversationDevices: [],
   stream: null,
   incognito: false,
@@ -100,7 +109,6 @@ const el = (id) => document.getElementById(id);
 const form = el("generationForm");
 const promptInput = el("prompt");
 const referenceInput = el("referenceInput");
-const MUSIC3_DURATIONS = [30, 60, 120, 180, 240, 300];
 const RUNNINGHUB_TARGET_PREFIX = "rh:";
 const SIDEBAR_WIDTH_STORAGE_KEY = "h3-asset-sidebar-width";
 const SIDEBAR_WIDTH_MIN = 260;
@@ -110,8 +118,8 @@ const COMPOSER_STYLE_STORAGE_KEY = "h3-composer-style";
 // Presets removed from the bundled catalog. The server prunes these rows on
 // startup; filtering here also hides them from older running servers.
 const RETIRED_WORKFLOW_IDS = new Set([
-  "preset-fl2va-turbo-4step",
-  "preset-ref2va-turbo-4step",
+  "preset-tts",
+  "preset-music3",
 ]);
 const ANDROID_CLIENT = new URLSearchParams(window.location.search).get("h3_client") === "android";
 
@@ -122,7 +130,7 @@ const COPY = {
     connectEngine: "连接推理节点", offline: "服务离线", autoSchedule: "自动调度", nodePending: "节点待分配", online: "在线", available: "可用", nodeOffline: "离线", disabled: "已停用", busy: "执行中",
     balance: "余额", credits: "点数", recentCost: "最近调用消耗", accountUnavailable: "账户信息不可用", workflowUnavailable: "工作流信息不可用", balancePending: "余额读取中", accountTasks: "账户任务", balanceUpdated: "余额更新", balanceFailed: "余额读取失败",
     noAssets: "暂无素材", loading: "加载中", allLoaded: "已加载全部", loadFailed: "加载失败", startCreating: "开始创作", you: "你", allAssets: "全部素材", unfiled: "未分组", folders: "文件夹", editAssets: "编辑素材", exitAssetEdit: "退出编辑", selectedAssets: "已选择", newFolder: "新建文件夹", renameFolder: "重命名文件夹", deleteFolder: "删除文件夹", moveTo: "移动到", noSelection: "未选择素材", folderName: "文件夹名称", folderPurpose: "用于归类短剧生成任务", folderDeleteConfirm: "删除文件夹后，其中的任务记录、参考文件和生成产物都会被删除。确认继续？", activeFolderDelete: "文件夹包含进行中任务，请先取消或等待任务结束", regenerateFolder: "选择重新生成任务的文件夹",
-    native: "普通流 · 原生 H3", turbo: "8-step LoRA · 强度 1.0", turbo4: "4-step LoRA", dualSampling: "双采 · Sigma + 潜空间放大", h3Sa: "MiniMax H3 SA · Sol-Attn", vdnH3: "VDN-H3 · Video Delta Net", digitalHuman: "数字人 · 音频驱动", tts: "H3 TTS · 人物语音", videoUpscale: "视频超分", upscale2x: "2x 超分", upscale4x: "4x 超分", music3: "Music3 · 30 步", nsfw: "H3 NSFW · NaughtyTimes LoRA", speedCache: "Speed Cache（已停用）",
+    native: "普通流 · 原生 H3", turbo: "8-step LoRA · 强度 1.0", turbo4: "4-step LoRA", dualSampling: "双采 · Sigma + 潜空间放大", h3Sa: "MiniMax H3 SA · Sol-Attn", vdnH3: "VDN-H3 · Video Delta Net", digitalHuman: "数字人 · 音频驱动", videoUpscale: "视频超分", upscale2x: "2x 超分", upscale4x: "4x 超分", nsfw: "10Eros-Max · 4-step", speedCache: "Speed Cache（已停用）",
     reuse: "回填到发送区", useAsInput: "作为输入", regenerate: "重新生成", edit: "修改", cancel: "取消", delete: "删除", deleteRecord: "删除记录", downloadVideo: "下载视频", downloadAudio: "下载音频", downloadImage: "下载图片", downloadFile: "下载文件", videoReady: "视频已生成", musicReady: "音频已生成", imageReady: "图片已生成", fileReady: "文件已生成", peering: "多端互联", peerConnected: "已连接设备", peerRevoked: "已撤销设备访问", peerConnectNotice: "设备已完成互联", localPeerKey: "本机互联密钥",
     aiKeySaved: "API Key 已保存到本机数据库", aiKeyEmpty: "尚未保存 API Key", aiKeyReplace: "输入新值可覆盖已保存密钥", noPeers: "暂无已连接设备", revokeAccess: "撤销访问", owner: "归属方", pairingRefresh: "秒后刷新", connectPeer: "建立互联",
     assetDetail: "素材详情", prompt: "关键词与提示词", lyrics: "歌词", sourceFiles: "使用的文件", parameters: "生成参数", noSourceFiles: "未使用参考文件", outputUnavailable: "当前没有可预览的生成产物", assetDeleted: "该资产已删除", deviceFilter: "设备筛选",
@@ -135,7 +143,7 @@ const COPY = {
     connectEngine: "Connecting to inference nodes", offline: "Service offline", autoSchedule: "Auto", nodePending: "Awaiting node", online: "Online", available: "available", nodeOffline: "Offline", disabled: "Disabled", busy: "Running",
     balance: "Balance", credits: "credits", recentCost: "Recent call cost", accountUnavailable: "Account unavailable", workflowUnavailable: "Workflow information unavailable", balancePending: "Loading balance", accountTasks: "Account tasks", balanceUpdated: "balance updated", balanceFailed: "balance read failed",
     noAssets: "No assets", loading: "Loading", allLoaded: "All assets loaded", loadFailed: "Load failed", startCreating: "Start creating", you: "You", allAssets: "All assets", unfiled: "Unfiled", folders: "Folders", editAssets: "Edit assets", exitAssetEdit: "Exit editing", selectedAssets: "Selected", newFolder: "New folder", renameFolder: "Rename folder", deleteFolder: "Delete folder", moveTo: "Move to", noSelection: "No assets selected", folderName: "Folder name", folderPurpose: "Organize short-drama generation tasks", folderDeleteConfirm: "Deleting this folder also deletes its task records, source files, and generated outputs. Continue?", activeFolderDelete: "This folder contains active tasks. Cancel or wait for them first.", regenerateFolder: "Choose a folder for the regenerated task",
-    native: "Native H3", turbo: "8-step LoRA · 1.0", turbo4: "4-step LoRA", dualSampling: "Dual sampling · Sigma + latent upscale", h3Sa: "MiniMax H3 SA · Sol-Attn", vdnH3: "VDN-H3 · Video Delta Net", digitalHuman: "Digital human · audio driven", tts: "H3 TTS · Character voice", videoUpscale: "Video super-resolution", upscale2x: "2x super-resolution", upscale4x: "4x super-resolution", music3: "Music3 · 30 steps", nsfw: "H3 NSFW · NaughtyTimes LoRA", speedCache: "Speed Cache (disabled)",
+    native: "Native H3", turbo: "8-step LoRA · 1.0", turbo4: "4-step LoRA", dualSampling: "Dual sampling · Sigma + latent upscale", h3Sa: "MiniMax H3 SA · Sol-Attn", vdnH3: "VDN-H3 · Video Delta Net", digitalHuman: "Digital human · audio driven", videoUpscale: "Video super-resolution", upscale2x: "2x super-resolution", upscale4x: "4x super-resolution", nsfw: "10Eros-Max · 4-step", speedCache: "Speed Cache (disabled)",
     reuse: "Fill composer", useAsInput: "Use as input", regenerate: "Regenerate", edit: "Edit", cancel: "Cancel", delete: "Delete", deleteRecord: "Delete record", downloadVideo: "Download video", downloadAudio: "Download audio", downloadImage: "Download image", downloadFile: "Download file", videoReady: "Video generated", musicReady: "Audio generated", imageReady: "Image generated", fileReady: "File generated", peering: "Device sharing", peerConnected: "Connected device", peerRevoked: "Device access revoked", peerConnectNotice: "Device pairing completed", localPeerKey: "Local pairing key",
     aiKeySaved: "API Key saved in the local database", aiKeyEmpty: "No API Key saved", aiKeyReplace: "Enter a new value to replace the saved key", noPeers: "No connected devices", revokeAccess: "Revoke access", owner: "Owner", pairingRefresh: "s until refresh", connectPeer: "Connect",
     assetDetail: "Asset details", prompt: "Keywords and prompt", lyrics: "Lyrics", sourceFiles: "Source files", parameters: "Parameters", noSourceFiles: "No reference files", outputUnavailable: "No generated output is available for preview", assetDeleted: "This asset has been deleted", deviceFilter: "Device filter",
@@ -417,7 +425,6 @@ function applyStaticLocale() {
   setText("#mentionQuickLabel", "Quick actions");
   setText("#mentionReferenceLabel", "Images");
   setText("#optimizePromptLabel", "Optimize prompt");
-  setText("#writeLyrics span", "Optimize lyrics");
   setText(".ops-header h2", "Runtime status");
   setText("#activeTaskSummary", "No active tasks");
   setText(".queue-section .ops-section-title span", "Running and queued");
@@ -633,7 +640,6 @@ function applyStaticLocale() {
   document.querySelector(".settings-tabs")?.setAttribute("aria-label", localized("设置分类", "Settings categories"));
   setTitle("#mentionTrigger", "Insert image or use a quick action");
   setTitle("#optimizePrompt", "Optimize prompt");
-  setTitle("#writeLyrics", "Optimize lyrics");
   setTitle("#reuseOutputAssetDetail", "Use generated output as input");
   setTitle("#generateButton", "Generate");
   setTitle("#closeAssets", "Close assets");
@@ -648,7 +654,7 @@ function applyStaticLocale() {
   setControlTitle("resolution", "Resolution");
   setControlTitle("duration", "Duration");
   setControlTitle("steps", "Sampling steps");
-  el("lyrics").placeholder = "Enter lyrics using [Intro], [Verse], [Chorus], [Bridge], [Instrumental], and [Outro] sections";
+  el("lyrics").placeholder = "Enter the lyrics or text this workflow needs...";
   syncHeaderTips();
 }
 
@@ -730,10 +736,11 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return "";
+function formatBytes(bytes, zeroText = "") {
+  if (!bytes) return zeroText;
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function formatTime(value, includeDate = false) {
@@ -755,10 +762,12 @@ function modelLabel(job) {
     return job.request?.runninghub_workflow_name || job.assigned_node?.workflow_name || job.assigned_node?.name || "RunningHub";
   }
   if (job.request?.workflow_id?.startsWith("wf-")) return localized("自定义工作流", "Custom workflow");
-  if (job.request?.model_variant === "music3-int8") return "Music3 INT8";
   if (job.request?.task_type === "upscale") {
     const category = { real: localized("真人", "Live action"), anime: localized("动画", "Animation"), "3d": "3D" }[job.request?.upscale_category] || localized("超分", "Upscale");
   return `${category} · ${job.request?.upscale_scale || 2}x`;
+  }
+  if (job.request?.execution_mode === "h3-nsfw") {
+    return job.request?.model_variant === "fl2va-fp8" ? "10Eros-Max FL2VA" : "10Eros-Max Ref2VA";
   }
   return job.request?.model_variant === "ref2va-fp8" ? "Ref2VA FP8" : "FL2VA FP8";
 }
@@ -780,9 +789,7 @@ function executionModeLabel(job) {
   if (job.request?.provider === "runninghub" || job.assigned_node?.provider === "runninghub") return "RunningHub";
   if (job.request?.workflow_id?.startsWith("wf-") && job.request?.workflow_name) return job.request.workflow_name;
   if (job.request?.task_type === "upscale") return t("videoUpscale");
-  if (job.request?.execution_mode === "music3") return t("music3");
   if (job.request?.execution_mode === "digital-human") return t("digitalHuman");
-  if (job.request?.execution_mode === "tts") return t("tts");
   if (job.request?.execution_mode === "h3-nsfw") return t("nsfw");
   if (job.request?.execution_mode === "h3-sa") return t("h3Sa");
   if (job.request?.execution_mode === "vdn-h3") return t("vdnH3");
@@ -796,9 +803,7 @@ function executionModeLabel(job) {
 
 function executionModeClass(job) {
   if (job.request?.task_type === "upscale") return "upscale";
-  if (job.request?.execution_mode === "music3") return "music3";
   if (job.request?.execution_mode === "digital-human") return "digital-human";
-  if (job.request?.execution_mode === "tts") return "tts";
   if (job.request?.execution_mode === "h3-nsfw") return "nsfw";
   if (job.request?.execution_mode === "h3-sa") return "h3-sa";
   if (job.request?.execution_mode === "vdn-h3") return "vdn-h3";
@@ -1074,8 +1079,8 @@ function syncLocalComfyFields() {
   }
   if (el("nodeLaunchPathHint")) {
     el("nodeLaunchPathHint").textContent = localized(
-      "填写 ComfyUI 目录或 main.py 路径（Windows 与 macOS 写法均可），用于在本机接管启动与关闭",
-      "Directory or main.py path (Windows and macOS styles both work) used to start and stop this ComfyUI on the current machine"
+      "留空则自动使用并按需下载配置内置 ComfyUI；也可填写外部 ComfyUI 目录或 main.py 路径",
+      "Leave empty to automatically provision and use Built-in ComfyUI on demand, or enter an external ComfyUI path"
     );
   }
 }
@@ -1140,6 +1145,27 @@ async function toggleLocalComfy(nodeId, start) {
   }
 }
 
+async function prepareBuiltinComfy(nodeId) {
+  if (!nodeId || state.builtinPreparingNodes.has(nodeId)) return;
+  state.builtinPreparingNodes.add(nodeId);
+  el("nodeManagerError").textContent = "";
+  renderManagedNodes();
+  try {
+    await api("/api/v1/builtin-comfy/prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: nodeId, start_service: false }),
+    });
+    showToast(localized("内置 ComfyUI 环境已准备就绪，模型将在生成时按需下载", "Built-in ComfyUI environment is ready; models will download on demand"));
+    await Promise.all([loadManagedNodes(), checkHealth()]);
+  } catch (error) {
+    el("nodeManagerError").textContent = error.message;
+  } finally {
+    state.builtinPreparingNodes.delete(nodeId);
+    renderManagedNodes();
+  }
+}
+
 function renderManagedNodes() {
   const remoteCount = state.managedNodes.filter((node) => node.remote_proxy || node.local === false).length;
   const localCount = state.managedNodes.length - remoteCount;
@@ -1186,17 +1212,35 @@ function renderManagedNodes() {
       ? node.account_error ? t("balanceFailed") : t("balanceUpdated")
       : localized("检测", "checked");
     const takeover = node.takeover === true;
+    const isBuiltin = node.builtin === true;
+    const builtinInfo = node.builtin_status || null;
     const runtime = node.local_runtime || null;
     const supervised = ["running", "starting", "stopping"].includes(String(runtime?.status || ""));
     const badge = takeover
       ? supervised
-        ? `<span class="node-badge is-supervised" title="${escapeHtml(localized("本地 ComfyUI 服务由 Studio 接管运行", "The local ComfyUI service is managed by Studio"))}">${escapeHtml(localized("已接管", "Managed"))}</span>`
-        : `<span class="node-badge is-manageable" title="${escapeHtml(localized("填写启动路径后可由 Studio 接管运行", "Add a launch path so Studio can manage this service"))}">${escapeHtml(localized("可接管", "Manageable"))}</span>`
+        ? `<span class="node-badge is-supervised" title="${escapeHtml(localized("本地 ComfyUI 服务由 Studio 接管运行", "The local ComfyUI service is managed by Studio"))}">${escapeHtml(isBuiltin ? localized("内置托管", "Built-in") : localized("已接管", "Managed"))}</span>`
+        : isBuiltin
+          ? `<span class="node-badge is-manageable" title="${escapeHtml(localized("提交任务或开启开关时自动部署并按需下载模型", "Automatically installs and downloads models on demand"))}">${escapeHtml(builtinInfo?.ready ? localized("内置已就绪", "Built-in ready") : localized("内置按需部署", "Built-in auto"))}</span>`
+          : `<span class="node-badge is-manageable" title="${escapeHtml(localized("填写启动路径后可由 Studio 接管运行", "Add a launch path so Studio can manage this service"))}">${escapeHtml(localized("可接管", "Manageable"))}</span>`
       : "";
-    const transition = runtime?.status === "starting" || runtime?.status === "stopping";
-    const powerLabel = localComfyStatusLabel(runtime);
-    const power = takeover && String(node.launch_path || "").trim()
-      ? `<label class="node-power" title="${escapeHtml(runtime?.status === "running" ? localized("关闭本机 ComfyUI 服务", "Stop the local ComfyUI service") : localized("启动本机 ComfyUI 服务", "Start the local ComfyUI service"))}">${runtime && runtime.status !== "stopped" ? `<span class="node-power-text">${escapeHtml(powerLabel)}</span>` : ""}<input type="checkbox" data-node-action="power" ${runtime?.status === "running" || runtime?.status === "starting" ? "checked" : ""} ${transition ? "disabled" : ""} aria-label="${escapeHtml(powerLabel)}"><span class="switch"></span></label>`
+    const preparing = state.builtinPreparingNodes.has(node.id) || Boolean(builtinInfo?.installing);
+    const transition = runtime?.status === "starting" || runtime?.status === "stopping" || preparing;
+    const powerLabel = preparing
+      ? (builtinInfo?.stage || localized("部署环境中…", "Provisioning…"))
+      : localComfyStatusLabel(runtime);
+    const canPower = takeover && (isBuiltin || Boolean(String(node.launch_path || "").trim()));
+    const power = canPower
+      ? `<label class="node-power" title="${escapeHtml(runtime?.status === "running" ? localized("关闭本机 ComfyUI 服务", "Stop the local ComfyUI service") : localized("启动本机 ComfyUI 服务（未安装时自动配置内置环境）", "Start local ComfyUI (auto-provisions if needed)"))}">${(runtime && runtime.status !== "stopped") || preparing ? `<span class="node-power-text">${escapeHtml(powerLabel)}</span>` : ""}<input type="checkbox" data-node-action="power" ${runtime?.status === "running" || runtime?.status === "starting" ? "checked" : ""} ${transition ? "disabled" : ""} aria-label="${escapeHtml(powerLabel)}"><span class="switch"></span></label>`
+      : "";
+    const hw = builtinInfo?.hardware;
+    const hwSummary = hw
+      ? `${hw.gpu_name || hw.accelerator?.toUpperCase() || "CPU"}${hw.effective_vram_mib ? ` · ${Math.round(hw.effective_vram_mib / 1024)} GB` : ""}`
+      : "";
+    const builtinStrip = takeover && isBuiltin
+      ? `<div class="node-builtin-bar">
+          <span>${escapeHtml(builtinInfo?.ready ? localized("内置环境已就绪 · 模型按需自动下载", "Built-in runtime ready · on-demand model download") : localized("首次提交任务时自动下载配置环境与模型", "Environment & models auto-configure on first task"))}${hwSummary ? ` (${escapeHtml(hwSummary)})` : ""}</span>
+          ${!builtinInfo?.ready ? `<button class="node-builtin-prepare" type="button" data-node-action="prepare-builtin" ${preparing ? "disabled" : ""}>${icon("download")}<span>${escapeHtml(preparing ? localized("准备中…", "Preparing…") : localized("一键准备环境", "Prepare runtime"))}</span></button>` : ""}
+        </div>`
       : "";
     const powerError = takeover && runtime?.status === "failed" && runtime.error
       ? `<small class="node-power-error" title="${escapeHtml(runtime.error)}">${escapeHtml(String(runtime.error).split("\n")[0])}</small>`
@@ -1207,6 +1251,7 @@ function renderManagedNodes() {
         <code title="${escapeHtml(node.url)}">${escapeHtml(node.url)}</code>
         ${accounting}${workflowIssue}
         <small>${location}${provider}${workflow}${node.provider === "runninghub" && node.workflow_name && node.workflow_name !== node.name ? ` · ${escapeHtml(node.name)}` : ""}${keyState} · ID ${escapeHtml(node.id)}${node.last_checked ? ` · ${formatTime(node.last_checked, true)} ${checkedLabel}` : ""}${escapeHtml(activity)}</small>
+        ${builtinStrip}
         ${restricted ? `<small class="node-restricted">${localized("RunningHub 端点工作流已关闭", "RunningHub endpoint workflows are disabled")}</small>` : ""}
         ${powerError}
       </div>
@@ -2174,14 +2219,6 @@ function isVDNH3(executionMode = selectedExecutionMode()) {
   return executionMode === "vdn-h3";
 }
 
-function isTTS(executionMode = selectedExecutionMode()) {
-  return executionMode === "tts";
-}
-
-function isMusic3(variant = selectedVariant()) {
-  return variant === "music3-int8";
-}
-
 function referenceLimits(variant = selectedVariant()) {
   const schema = selectedRunningHubSchema();
   if (schema) {
@@ -2205,11 +2242,9 @@ function referenceLimits(variant = selectedVariant()) {
     slotKinds.forEach((kind) => { limits[kind] = REFERENCE_LIMITS[kind] || 15; });
     return limits;
   }
-  if (isMusic3(variant)) return { image: 0, video: 0, audio: 0 };
   if (isUpscale()) return { image: 1, video: 1, audio: 0 };
   if (isDigitalHuman()) return { image: 1, video: 0, audio: 1 };
   if (isDualSampling()) return { image: 9, video: 0, audio: 0 };
-  if (isTTS()) return { image: 0, video: 0, audio: 3 };
   return isRef2VA(variant)
     ? { image: 9, video: 3, audio: 3 }
     : { image: 2, video: 0, audio: 0 };
@@ -2294,18 +2329,10 @@ function validateReferenceSet(references = state.references, variant = selectedV
     }
     return "";
   }
-  if (isMusic3(variant)) return references.length ? localized("Music3 不使用参考素材", "Music3 does not use reference files") : "";
   if (isUpscale()) {
     const expectedType = upscaleMediaType();
     if (references.length !== 1 || !["image", "video"].includes(references[0]?.kind || references[0]?.type) || (expectedType && (references[0]?.kind || references[0]?.type) !== expectedType)) {
       return localized("超分任务需要添加 1 张图片或 1 段视频", "Super-resolution requires one image or one video");
-    }
-    return "";
-  }
-  if (isTTS()) {
-    const audioCount = references.filter((item) => (item.kind || item.type) === "audio").length;
-    if (audioCount !== references.length || references.length > 3) {
-      return localized("H3 TTS 支持 0 至 3 段人物音频参考", "H3 TTS supports zero to three character voice references");
     }
     return "";
   }
@@ -2345,6 +2372,8 @@ async function api(url, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set("Accept-Language", state.locale === "en" ? "en-US,en;q=0.9" : "zh-CN");
   if (state.incognito && !headers.has("X-H3-Incognito-Code")) headers.set("X-H3-Incognito-Code", state.incognitoCode);
+  if (state.accountToken && !headers.has("X-H3-User-Token")) headers.set("X-H3-User-Token", state.accountToken);
+  if (ANDROID_CLIENT && !headers.has("X-H3-Client")) headers.set("X-H3-Client", "android");
   const response = await fetch(url, { cache: "no-store", ...options, headers });
   let payload = null;
   try {
@@ -2353,6 +2382,15 @@ async function api(url, options = {}) {
     payload = {};
   }
   if (!response.ok) {
+    if (
+      ANDROID_CLIENT
+      && (response.status === 401 || response.status === 403)
+      && !url.startsWith("/api/v1/accounts/")
+      && !url.startsWith("/api/v1/incognito/")
+      && !url.startsWith("/api/v1/assets/users/purge")
+    ) {
+      window.AndroidApp?.onAuthInvalidated?.();
+    }
     const detail = payload.detail;
     if (Array.isArray(detail)) {
       const fieldSeparator = state.locale === "en" ? ": " : "：";
@@ -2419,89 +2457,71 @@ function updateModelUi() {
     el("optimizePrompt").title = localized("优化提示词", "Optimize prompt");
     el("optimizePrompt").setAttribute("aria-label", el("optimizePrompt").title);
     el("optimizePromptLabel").textContent = el("optimizePrompt").title;
-    el("writeLyrics").hidden = true;
     el("lyrics").placeholder = localized(
       "输入该工作流需要的歌词或文本…",
       "Enter the lyrics or text this workflow needs...",
     );
-  el("dropZone").classList.remove("music3-mode");
     el("prompt").placeholder = state.locale === "en" ? "Enter a prompt for this workflow..." : "输入工作流提示词…";
     el("dropZone").title = "";
     renderReferences();
     showError(state.references.length ? validateReferenceSet(state.references) : "");
     return;
   }
-  el("lyrics").hidden = !isMusic3();
-  if (isMusic3()) {
-    el("lyrics").placeholder = localized(
-      "输入歌词，使用 [Intro]、[Verse]、[Chorus]、[Bridge]、[Instrumental]、[Outro] 等段落标签",
-      "Enter lyrics using [Intro], [Verse], [Chorus], [Bridge], [Instrumental], and [Outro] sections",
-    );
-  }
-  el("dropZone").classList.toggle("music3-mode", isMusic3() && !upscale && !runningHub);
+  el("lyrics").hidden = true;
   el("upscaleCategoryControl").hidden = !upscale;
   el("upscaleScaleControl").hidden = !upscale;
   el("runningHubWorkflowName").textContent = runningHubNode
     ? `${runningHubNode.workflow_name || runningHubNode.name} · ${runningHubNode.runninghub_resource_type === "ai-app" ? "AI App" : "Workflow"}`
     : "";
-  const music3 = !runningHub && isMusic3() && !upscale;
-  const music3ExecutionOption = el("music3ExecutionOption");
-  music3ExecutionOption.hidden = !music3;
-  if (music3) {
-    el("executionMode").value = "music3";
-  } else if (selectedExecutionMode() === "music3") {
-    el("executionMode").value = "native";
-  }
-  el("executionMode").disabled = music3;
+  el("executionMode").disabled = false;
   const nsfw = selectedExecutionMode() === "h3-nsfw";
   const digitalHuman = isDigitalHuman();
   const dualSampling = isDualSampling();
   const h3Sa = isH3SA();
   const vdnH3 = isVDNH3();
-  const tts = isTTS();
-  const autoUpscaleAllowed = !runningHub && !upscale && !music3 && !tts;
+  const autoUpscaleAllowed = !runningHub && !upscale;
   el("autoUpscaleControl").hidden = !autoUpscaleAllowed;
   el("autoUpscale").disabled = !autoUpscaleAllowed;
   if (!autoUpscaleAllowed) el("autoUpscale").checked = false;
   const fl2vaOption = el("modelVariant").querySelector('option[value="fl2va-fp8"]');
-  fl2vaOption.disabled = nsfw || digitalHuman || tts || dualSampling;
-  if (nsfw || digitalHuman || tts || dualSampling) el("modelVariant").value = "ref2va-fp8";
-  el("modelVariant").disabled = digitalHuman || tts || dualSampling;
+  fl2vaOption.disabled = digitalHuman || dualSampling;
+  if (digitalHuman || dualSampling) el("modelVariant").value = "ref2va-fp8";
+  el("modelVariant").disabled = digitalHuman || dualSampling;
   const ref2va = isRef2VA();
   const accelerated = selectedExecutionMode() === "turbo-lora";
   const turboSteps = selectedTurboSteps();
   const stepsMode = el("steps").dataset.mode;
-  const nextStepsMode = upscale ? "upscale" : music3 ? "music3" : vdnH3 ? "vdn-h3" : accelerated ? `turbo-${turboSteps}` : "h3";
+  const nextStepsMode = upscale ? "upscale" : vdnH3 ? "vdn-h3" : nsfw ? "nsfw-4" : accelerated ? `turbo-${turboSteps}` : "h3";
   if (stepsMode !== nextStepsMode) {
-    el("steps").value = upscale ? "1" : music3 ? "30" : vdnH3 ? "50" : accelerated ? String(turboSteps) : "10";
+    el("steps").value = upscale ? "1" : vdnH3 ? "50" : nsfw ? "4" : accelerated ? String(turboSteps) : "10";
     el("steps").dataset.mode = nextStepsMode;
   }
   el("steps").min = upscale ? "1" : vdnH3 ? "8" : "4";
   el("steps").max = upscale ? "1" : "50";
-  el("steps").step = vdnH3 ? "1" : "1";
+  el("steps").step = "1";
   const duration = el("duration");
-  const maxDuration = music3 || h3Sa ? 300 : 15;
-  const defaultDuration = music3 ? 60 : 5;
+  const maxDuration = h3Sa ? 300 : 15;
+  const defaultDuration = 5;
   const currentDuration = Number(duration.value);
   duration.min = "1";
   duration.max = String(maxDuration);
   duration.value = Number.isFinite(currentDuration) && currentDuration >= 1 && currentDuration <= maxDuration
     ? String(currentDuration)
     : String(defaultDuration);
-  if (upscale || music3 || digitalHuman || h3Sa) {
-    el("steps").value = upscale ? "1" : music3 ? "30" : digitalHuman ? "20" : "8";
+  if (upscale || digitalHuman || h3Sa) {
+    el("steps").value = upscale ? "1" : digitalHuman ? "20" : "8";
   } else if (vdnH3) {
     const vdnSteps = Number(el("steps").value);
     if (!Number.isInteger(vdnSteps) || vdnSteps < 8 || vdnSteps > 50) el("steps").value = "50";
   }
-  el("steps").disabled = upscale || music3 || digitalHuman || h3Sa || runningHub;
+  el("steps").disabled = upscale || digitalHuman || h3Sa || runningHub;
   el("duration").disabled = digitalHuman;
   const durationControl = el("duration").closest(".duration-control");
   durationControl.classList.toggle("digital-human", digitalHuman);
   durationControl.classList.toggle("h3-sa", h3Sa && Number(duration.value) > 15);
   durationControl.title = state.locale === "en"
-    ? digitalHuman ? "Video length follows the driving audio" : music3 ? "Maximum music duration" : h3Sa ? "H3 SA duration; longer videos are stitched automatically" : "Video duration"
-    : digitalHuman ? "视频长度由驱动音频长度决定" : music3 ? "音乐最长时长" : h3Sa ? "H3 SA 时长，超过 15 秒时自动拼接" : "视频时长";
+    ? digitalHuman ? "Video length follows the driving audio" : h3Sa ? "H3 SA duration; longer videos are stitched automatically" : "Video duration"
+    : digitalHuman ? "视频长度由驱动音频长度决定" : h3Sa ? "H3 SA 时长，超过 15 秒时自动拼接" : "视频时长";
   el("durationHint").hidden = !digitalHuman;
   if (h3Sa && Number(el("duration").value) > 15) el("durationHint").hidden = false;
   el("durationHint").textContent = state.locale === "en"
@@ -2510,38 +2530,34 @@ function updateModelUi() {
   const runningHubKinds = new Set(runningHubMediaFields().map((field) => field.media_kind));
   referenceInput.accept = runningHub
     ? [...runningHubKinds].map((kind) => kind === "file" ? "*/*" : `${kind}/*`).join(",")
-    : music3 ? "" : upscale ? upscaleMediaType() === "image" ? "image/*" : upscaleMediaType() === "video" ? "video/*" : "image/*,video/*" : tts ? "audio/*" : digitalHuman ? "image/*,audio/*" : dualSampling ? "image/*" : ref2va ? "image/*,video/*,audio/*" : "image/*";
+    : upscale ? upscaleMediaType() === "image" ? "image/*" : upscaleMediaType() === "video" ? "video/*" : "image/*,video/*" : digitalHuman ? "image/*,audio/*" : dualSampling ? "image/*" : ref2va ? "image/*,video/*,audio/*" : "image/*";
   el("addReference").title = state.locale === "en"
-    ? runningHub ? "Add a workflow input file" : upscale ? "Add one image or video" : tts ? "Add up to three character voice references" : digitalHuman ? "Add portrait and driving audio" : dualSampling ? "Add image references for dual sampling" : ref2va ? "Add image, video, or audio references" : "Add first or last frame"
-    : runningHub ? "添加工作流输入文件" : upscale ? "添加一张图片或一段视频" : tts ? "添加最多 3 段人物音频参考" : digitalHuman ? "添加人物图片和驱动音频" : dualSampling ? "添加双采图片参考" : ref2va ? "添加图片、视频或音频参考" : "添加首帧或尾帧";
+    ? runningHub ? "Add a workflow input file" : upscale ? "Add one image or video" : digitalHuman ? "Add portrait and driving audio" : dualSampling ? "Add image references for dual sampling" : ref2va ? "Add image, video, or audio references" : "Add first or last frame"
+    : runningHub ? "添加工作流输入文件" : upscale ? "添加一张图片或一段视频" : digitalHuman ? "添加人物图片和驱动音频" : dualSampling ? "添加双采图片参考" : ref2va ? "添加图片、视频或音频参考" : "添加首帧或尾帧";
   el("addReference").setAttribute("aria-label", el("addReference").title);
-  el("addReference").hidden = music3 || (runningHub && runningHubKinds.size === 0);
-  el("aspectControl").hidden = upscale || music3 || tts || runningHub;
-  el("resolutionControl").hidden = upscale || music3 || tts || runningHub;
+  el("addReference").hidden = runningHub && runningHubKinds.size === 0;
+  el("aspectControl").hidden = upscale || runningHub;
+  el("resolutionControl").hidden = upscale || runningHub;
   el("duration").closest(".duration-control").hidden = runningHub || upscale;
   el("stepsControl").hidden = runningHub || h3Sa || upscale;
-  el("lyrics").hidden = !music3;
+  el("lyrics").hidden = true;
   el("globalSeedControl").hidden = runningHub || upscale;
   // SA tuning uses the validated server defaults. Keep the controls in the
   // DOM for backward-compatible saved settings, but do not expose them.
   el("saSettings").hidden = true;
-  el("stepsControl").title = state.locale === "en" ? music3 ? "Music3 uses 30 steps" : h3Sa ? "H3 SA uses 8 LoRA steps" : vdnH3 ? "VDN-H3 uses 8 to 50 steps; default 50" : "Sampling steps" : music3 ? "Music3 固定使用 30 步" : h3Sa ? "H3 SA 固定使用 8 步 LoRA" : vdnH3 ? "VDN-H3 可使用 8–50 步，默认 50 步" : "采样步数";
+  el("stepsControl").title = state.locale === "en" ? h3Sa ? "H3 SA uses 8 LoRA steps" : vdnH3 ? "VDN-H3 uses 8 to 50 steps; default 50" : "Sampling steps" : h3Sa ? "H3 SA 固定使用 8 步 LoRA" : vdnH3 ? "VDN-H3 可使用 8–50 步，默认 50 步" : "采样步数";
   el("optimizePrompt").hidden = runningHub || upscale;
-  el("optimizePrompt").title = state.locale === "en" ? music3 ? "Optimize style" : tts ? "Optimize TTS dialogue prompt" : "Optimize prompt" : music3 ? "优化曲风" : tts ? "优化 TTS 对话提示词" : "优化提示词";
+  el("optimizePrompt").title = state.locale === "en" ? "Optimize prompt" : "优化提示词";
   el("optimizePrompt").setAttribute("aria-label", el("optimizePrompt").title);
   el("optimizePromptLabel").textContent = el("optimizePrompt").title;
-  el("writeLyrics").hidden = !music3;
-  el("writeLyrics").title = localized("优化歌词", "Optimize lyrics");
-  el("writeLyrics").setAttribute("aria-label", el("writeLyrics").title);
-  el("writeLyrics").querySelector("span").textContent = el("writeLyrics").title;
   const primaryText = selectedRunningHubSchema()?.fields?.find((field) => field.key === selectedRunningHubSchema()?.primary_text_key);
   promptInput.placeholder = runningHub
     ? primaryText
       ? runningHubFieldLabel(primaryText)
       : localized("该工作流没有主文本输入，可留空", "This workflow has no primary text input; this field may be empty")
     : state.locale === "en"
-      ? upscale ? "Optional note for the super-resolution task..." : music3 ? "Describe genre, mood, tempo, key, instruments, vocals, and arrangement..." : tts ? "Describe each speaker's age, personality, delivery, and exact dialogue..." : "Describe the scene, characters, action, camera, and sound..."
-      : upscale ? "可选，填写超分任务说明…" : music3 ? "描述曲风、情绪、速度、调式、乐器、人声与编曲…" : tts ? "描述人物年龄、性格、说话方式和需要生成的完整对白…" : "输入自然语言，描述场景、人物、动作、镜头与声音…";
+      ? upscale ? "Optional note for the super-resolution task..." : "Describe the scene, characters, action, camera, and sound..."
+      : upscale ? "可选，填写超分任务说明…" : "输入自然语言，描述场景、人物、动作、镜头与声音…";
   el("dropZone").title = localized("可拖入本地文件或素材库生成产物", "Drop local files or generated assets from the library");
   renderReferences();
   const error = validateReferenceSet(state.references);
@@ -2736,8 +2752,6 @@ function addPreparedFiles(files, forcedFieldKey = "") {
     if (!limits[kind]) {
       error = selectedWorkflowRecord()?.source === "custom"
         ? localized(`工作流没有配置 ${kind} 参考素材`, `This workflow has no ${kind} reference mapping`)
-        : isTTS()
-        ? localized(`H3 TTS 仅支持音频参考：${file.name}`, `H3 TTS accepts audio references only: ${file.name}`)
         : isDigitalHuman()
         ? localized(`数字人模式仅支持人物图片和驱动音频：${file.name}`, `Digital human mode only accepts a portrait and driving audio: ${file.name}`)
         : localized(`FL2VA 仅支持图片：${file.name}`, `FL2VA only accepts images: ${file.name}`);
@@ -2746,8 +2760,6 @@ function addPreparedFiles(files, forcedFieldKey = "") {
     if (current >= limits[kind]) {
       error = selectedWorkflowRecord()?.source === "custom"
         ? localized(`${kind} 参考素材最多添加 ${limits[kind]} 份`, `This workflow accepts up to ${limits[kind]} ${kind} references`)
-        : isTTS()
-        ? localized("H3 TTS 最多添加 3 段人物音频参考", "H3 TTS accepts up to three character voice references")
         : isRef2VA()
         ? localized(`${{ image: "图片", video: "视频", audio: "音频" }[kind]}最多添加 ${limits[kind]} 份`, `Up to ${limits[kind]} ${kind} files are allowed`)
         : localized("最多添加首帧和尾帧两张图片", "Up to two images are allowed for the first and last frames");
@@ -2816,7 +2828,7 @@ function renderMentionMenu() {
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => (item.kind || item.type) === "image");
   const section = el("mentionReferenceSection");
-  section.hidden = (!selectedRunningHubSchema() && isMusic3()) || !references.length;
+  section.hidden = !references.length;
   el("mentionReferenceList").innerHTML = references.map(({ item, index }) => {
     const name = item.name || item.file?.name || localized("未命名图片", "Untitled image");
     const preview = item.url
@@ -3036,13 +3048,32 @@ function renderAssetFolderCard(folder) {
   </article>`;
 }
 
+function hasConnectedStudioPeers() {
+  return Boolean(
+    !state.incognito
+    && !state.currentUser
+    && state.peering?.sharing_enabled
+    && (state.peering?.peers || []).some((peer) => (peer.peer_kind || "studio") === "studio")
+  );
+}
+
+function renderPeerVirtualFolderCard() {
+  const peerCount = (state.peering?.peers || []).filter((peer) => (peer.peer_kind || "studio") === "studio").length;
+  const label = localized("互联共享素材", "Shared peer assets");
+  return `<article class="asset-card asset-folder-card${state.assetFolderId === "__peers__" ? " active" : ""}" data-asset-folder-card="__peers__" tabindex="0" role="button" aria-label="${escapeHtml(label)}">
+    <div class="asset-folder-preview">${folderGlyph("folder")}</div>
+    <div class="asset-folder-meta"><strong title="${escapeHtml(label)}">${escapeHtml(label)}</strong><small>${peerCount} ${localized("台设备", peerCount === 1 ? "device" : "devices")}</small></div>
+  </article>`;
+}
+
 function renderAssetFolderCards() {
   if (state.assetFolderId) {
     return `<article class="asset-folder-card back" data-asset-folder-back="true" tabindex="0" role="button" aria-label="${localized("返回上一级", "Back")}">
       ${folderBackGlyph()}<span>${localized("返回上一级", "Back")}</span>
     </article>`;
   }
-  return state.assetFolders.map(renderAssetFolderCard).join("");
+  const peerCard = hasConnectedStudioPeers() ? renderPeerVirtualFolderCard() : "";
+  return `${peerCard}${state.assetFolders.map(renderAssetFolderCard).join("")}`;
 }
 
 async function loadAssetFolders() {
@@ -3056,7 +3087,15 @@ async function loadAssetFolders() {
   const payload = await api("/api/v1/asset-folders");
   state.assetFolders = payload.data || [];
   state.assetUnfiledFolder = payload.unfiled || { id: "__unfiled__", name: t("unfiled"), count: 0 };
-  if (state.assetFolderId && state.assetFolderId !== "__unfiled__" && !state.assetFolders.some((folder) => folder.id === state.assetFolderId)) {
+  if (
+    state.assetFolderId
+    && state.assetFolderId !== "__unfiled__"
+    && state.assetFolderId !== "__peers__"
+    && !state.assetFolders.some((folder) => folder.id === state.assetFolderId)
+  ) {
+    state.assetFolderId = "";
+  }
+  if (state.assetFolderId === "__peers__" && !hasConnectedStudioPeers()) {
     state.assetFolderId = "";
   }
   renderAssetFolders();
@@ -3615,6 +3654,7 @@ function jobElement(container, attribute, jobId) {
 
 function assetMatchesCurrentView(job) {
   if (Boolean(job.request?.incognito) !== state.incognito) return false;
+  if (state.assetFolderId === "__peers__") return Boolean(job.peer_asset);
   if (!state.assetFolderId && job.peer_asset) return false;
   if (!state.assetFolderId && !job.peer_asset && job.folder_id) return false;
   if (state.assetFolderId === "__unfiled__" && (job.peer_asset || job.folder_id)) return false;
@@ -5142,11 +5182,11 @@ form.addEventListener("submit", async (event) => {
   const runningHubNode = selectedRunningHubNode();
   const runningHub = Boolean(runningHubNode?.runninghub_schema);
   const upscale = isUpscale();
-  const minimumPromptLength = upscale ? 0 : isMusic3() ? 2 : 8;
+  const minimumPromptLength = upscale ? 0 : 8;
   if (!runningHub && prompt.length < minimumPromptLength) return showError(localized(`请填写至少 ${minimumPromptLength} 个字符的提示词`, `Enter a prompt with at least ${minimumPromptLength} characters`));
-  const steps = upscale ? 1 : isMusic3() ? 30 : isH3SA() ? 8 : isDigitalHuman() ? 20 : Number(el("steps").value);
+  const steps = upscale ? 1 : isH3SA() ? 8 : isDigitalHuman() ? 20 : Number(el("steps").value);
   if (!runningHub && !upscale && (!Number.isInteger(steps) || steps < 4 || steps > 50)) return showError(localized("采样步数请输入 4–50 的整数", "Sampling steps must be an integer from 4 to 50"));
-  const [width, height] = isTTS() ? [32, 32] : getDimensions();
+  const [width, height] = getDimensions();
   const button = el("generateButton");
   button.disabled = true;
   try {
@@ -5159,7 +5199,7 @@ form.addEventListener("submit", async (event) => {
       if (runningHub) {
         requestBody.runninghub_parameters = collectRunningHubParameters();
       } else {
-        requestBody.lyrics = isMusic3() || selectedWorkflowRecord()?.source === "custom" ? el("lyrics").value.trim() : "";
+        requestBody.lyrics = selectedWorkflowRecord()?.source === "custom" ? el("lyrics").value.trim() : "";
         requestBody.width = width;
         requestBody.height = height;
         requestBody.ratio = el("aspectRatio").value;
@@ -5189,7 +5229,7 @@ form.addEventListener("submit", async (event) => {
       if (referenceError) throw new Error(referenceError);
       const data = new FormData();
       data.append("prompt", prompt);
-      data.append("lyrics", isMusic3() || selectedWorkflowRecord()?.source === "custom" ? el("lyrics").value.trim() : "");
+      data.append("lyrics", selectedWorkflowRecord()?.source === "custom" ? el("lyrics").value.trim() : "");
       data.append("width", String(width));
       data.append("height", String(height));
       data.append("ratio", el("aspectRatio").value);
@@ -5215,7 +5255,7 @@ form.addEventListener("submit", async (event) => {
         }
       }
       data.append("comfy_node", el("comfyNode").value);
-      if (state.assetFolderId && state.assetFolderId !== "__unfiled__") data.append("folder_id", state.assetFolderId);
+      if (state.assetFolderId && state.assetFolderId !== "__unfiled__" && state.assetFolderId !== "__peers__") data.append("folder_id", state.assetFolderId);
       data.append("incognito", state.incognito ? "true" : "false");
       data.append("reference_manifest", JSON.stringify(state.references.map((item) => ({ type: item.kind, ...(item.field_key ? { field_key: item.field_key } : {}) }))));
       state.references.forEach((item) => data.append("references", item.file, item.file.name));
@@ -5446,6 +5486,7 @@ async function loadGeneralSettings() {
   state.bindLocalComfyui = payload.bind_local_comfyui === true;
   el("bindLocalComfyui").checked = state.bindLocalComfyui;
   el("localComfyCommand").value = payload.local_comfy_command || "{python} {script} --listen {host} --port {port}";
+  if (el("erosModelTier")) el("erosModelTier").value = payload.eros_model_tier || "auto";
   syncLocalComfyFields();
   applyRunningHubAvailability();
   el("remoteDisconnectPolicy").value = payload.remote_disconnect_policy || "encrypt";
@@ -5487,6 +5528,7 @@ async function saveGeneralSettings(event) {
         exclude_runninghub_auto: el("excludeRunningHubAuto").checked,
         bind_local_comfyui: el("bindLocalComfyui").checked,
         local_comfy_command: el("localComfyCommand").value,
+        eros_model_tier: el("erosModelTier") ? el("erosModelTier").value : "auto",
         remote_disconnect_policy: el("remoteDisconnectPolicy").value,
         remote_records_key: key,
       }),
@@ -5557,11 +5599,18 @@ function localAssetPreviewMarkup(asset) {
   if (asset.asset_deleted) {
     return `<span class="asset-placeholder deleted">${icon("file-x-2")}<b>${t("assetDeleted")}</b></span>`;
   }
-  if (asset.preview_url && asset.media_type === "image") {
-    return `<img src="${escapeHtml(asset.preview_url)}" alt="${escapeHtml(asset.name)}" loading="lazy">`;
+  const imageSrc = asset.result_url || asset.preview_url;
+  if (imageSrc && asset.media_type === "image") {
+    return `<img src="${escapeHtml(imageSrc)}" alt="${escapeHtml(asset.name)}" loading="lazy">`;
   }
-  if (asset.preview_url && asset.media_type === "video") {
-    return `<video src="${escapeHtml(asset.preview_url)}" muted playsinline preload="metadata" aria-label="${escapeHtml(asset.name)}"></video><span class="asset-play">${icon("play")}</span>`;
+  if (asset.media_type === "video") {
+    if (asset.preview_url && !asset.encrypted) {
+      return `<img src="${escapeHtml(asset.preview_url)}" alt="${escapeHtml(asset.name)}" loading="lazy"><span class="asset-play">${icon("play")}</span>`;
+    }
+    const videoSrc = asset.result_url || asset.preview_url;
+    if (videoSrc) {
+      return `<video src="${escapeHtml(videoSrc)}" muted playsinline preload="metadata" aria-label="${escapeHtml(asset.name)}"></video><span class="asset-play">${icon("play")}</span>`;
+    }
   }
   if (asset.media_type === "audio") {
     return `<span class="asset-audio-icon" aria-hidden="true">${icon("audio-lines")}</span>`;
@@ -5640,7 +5689,7 @@ function openLocalAssetPreview(asset) {
     return;
   }
   openAssetPreview({
-    url: asset.locked ? "" : asset.preview_url || "",
+    url: asset.locked ? "" : (asset.result_url || asset.preview_url || ""),
     name: asset.name || asset.file_name || localized("本地素材", "Local asset"),
     type: asset.locked ? "file" : asset.media_type || "file",
   });
@@ -5707,9 +5756,138 @@ function renderLocalAssetManager() {
   list.innerHTML = (folderCards || cards || state.localAssetLoading) ? `${folderCards}${cards}${loading}` : `<p class="quiet">${t("noAssets")}</p>`;
   const localCount = Number(state.localAssetTotal || 0);
   el("localAssetsCount").textContent = `${localCount} ${localized("项", localCount === 1 ? "item" : "items")}`;
-  el("localAssetsSize").textContent = formatBytes(state.localAssetLibrarySize || state.localAssetSize);
+  el("localAssetsSize").textContent = formatBytes(state.localAssetLibrarySize || state.localAssetSize, "0 B");
   syncLocalAssetSelectAll();
   refreshIcons();
+}
+
+function renderStorageSummary() {
+  const container = el("userStorageList");
+  const totalsNode = el("userStorageTotals");
+  if (!container || !totalsNode) return;
+  const summary = state.storageSummary;
+  if (!summary) {
+    totalsNode.textContent = localized("加载中…", "Loading…");
+    container.innerHTML = "";
+    return;
+  }
+  totalsNode.textContent = localized(
+    `总占用 ${formatBytes(summary.total_bytes, "0 B")} · 生成产物 ${formatBytes(summary.total_output_bytes, "0 B")} · 参考缓存 ${formatBytes(summary.total_cache_bytes, "0 B")}`,
+    `Total ${formatBytes(summary.total_bytes, "0 B")} · Outputs ${formatBytes(summary.total_output_bytes, "0 B")} · Cache ${formatBytes(summary.total_cache_bytes, "0 B")}`
+  );
+  const users = summary.users || [];
+  container.innerHTML = users.length
+    ? users.map((bucket) => {
+      const uid = String(bucket.user_id || "");
+      const hasOutputs = Number(bucket.output_bytes || 0) > 0;
+      const hasCache = Number(bucket.cache_bytes || 0) > 0;
+      const hasAny = hasOutputs || hasCache;
+      const badges = [
+        bucket.is_current_user ? `<span class="user-storage-badge current">${escapeHtml(localized("当前视角", "Current"))}</span>` : "",
+        bucket.is_admin ? `<span class="user-storage-badge">${escapeHtml(localized("管理员", "Admin"))}</span>` : "",
+        bucket.requires_password ? `<span class="user-storage-badge">${escapeHtml(localized("清理需密码", "Password required"))}</span>` : "",
+      ].filter(Boolean).join("");
+      return `<div class="user-storage-row" data-storage-user="${escapeHtml(uid)}">
+        <div class="user-storage-meta">
+          <div class="user-storage-title"><strong>${escapeHtml(bucket.username)}</strong>${badges}</div>
+          <div class="user-storage-metrics">${escapeHtml(localized(
+            `任务 ${bucket.job_count || 0} 条 · 产物 ${bucket.output_count || 0} 项 (${formatBytes(bucket.output_bytes, "0 B")}) · 文件缓存 ${bucket.cache_count || 0} 项 (${formatBytes(bucket.cache_bytes, "0 B")})`,
+            `Tasks ${bucket.job_count || 0} · Outputs ${bucket.output_count || 0} (${formatBytes(bucket.output_bytes, "0 B")}) · Cache ${bucket.cache_count || 0} (${formatBytes(bucket.cache_bytes, "0 B")})`
+          ))}</div>
+        </div>
+        <div class="user-storage-actions">
+          <button type="button" data-user-purge="cache" data-purge-uid="${escapeHtml(uid)}" ${hasCache ? "" : "disabled"}>${escapeHtml(localized("清理缓存", "Clear cache"))}</button>
+          <button type="button" class="danger" data-user-purge="outputs" data-purge-uid="${escapeHtml(uid)}" ${hasOutputs ? "" : "disabled"}>${escapeHtml(localized("清理产物", "Delete outputs"))}</button>
+          <button type="button" class="danger" data-user-purge="all" data-purge-uid="${escapeHtml(uid)}" ${hasAny ? "" : "disabled"}>${escapeHtml(localized("全部清理", "Purge all"))}</button>
+        </div>
+      </div>`;
+    }).join("")
+    : `<p class="quiet">${escapeHtml(localized("暂无存储记录", "No storage records"))}</p>`;
+}
+
+async function loadStorageSummary() {
+  try {
+    state.storageSummary = await api("/api/v1/assets/storage-summary");
+    renderStorageSummary();
+  } catch (error) {
+    if (el("localAssetsError")) el("localAssetsError").textContent = error.message;
+  }
+}
+
+async function executeUserStoragePurge(userId, scope, password = "") {
+  const result = await api("/api/v1/assets/users/purge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId, scope, password }),
+  });
+  if (result.summary) {
+    state.storageSummary = result.summary;
+    renderStorageSummary();
+  } else {
+    await loadStorageSummary();
+  }
+  showToast(localized(
+    `已释放 ${formatBytes(result.freed_total_bytes, "0 B")}（产物 ${result.deleted_outputs || 0} 项，缓存 ${result.cleared_caches || 0} 项）`,
+    `Freed ${formatBytes(result.freed_total_bytes, "0 B")} (${result.deleted_outputs || 0} outputs, ${result.cleared_caches || 0} caches)`
+  ));
+  await loadLocalAssets({ reset: true });
+  await refreshSharedData();
+}
+
+async function requestUserStoragePurge(userId, scope) {
+  const bucket = (state.storageSummary?.users || []).find((item) => String(item.user_id || "") === String(userId || ""));
+  if (!bucket) return;
+  const scopeLabel = scope === "cache"
+    ? localized("参考文件缓存", "reference file cache")
+    : scope === "outputs"
+      ? localized("生成产物文件", "generated output files")
+      : localized("全部产物与文件缓存", "all outputs and file cache");
+  if (bucket.requires_password) {
+    state.pendingPurge = { userId: String(userId || ""), scope, username: bucket.username };
+    el("userPurgeTargetHint").textContent = localized(
+      `目标：${bucket.username} · 清理${scopeLabel}`,
+      `Target: ${bucket.username} · Clear ${scopeLabel}`
+    );
+    el("userPurgePassword").value = "";
+    el("userPurgeError").textContent = "";
+    el("userPurgeAuthModal").hidden = false;
+    document.body.classList.add("modal-open");
+    refreshIcons();
+    requestAnimationFrame(() => el("userPurgePassword").focus());
+    return;
+  }
+  const confirmed = await confirmAction({
+    title: localized("清理账户存储", "Purge user storage"),
+    subtitle: localized("任务元数据会保留（无痕产物除外）", "Task metadata will be retained"),
+    message: localized(`确认清理「${bucket.username}」的${scopeLabel}？`, `Purge ${scopeLabel} for "${bucket.username}"?`),
+    icon: "trash-2",
+  });
+  if (!confirmed) return;
+  try {
+    await executeUserStoragePurge(String(userId || ""), scope, "");
+  } catch (error) {
+    el("localAssetsError").textContent = error.message;
+  }
+}
+
+function closeUserPurgeAuth() {
+  state.pendingPurge = null;
+  el("userPurgeAuthModal").hidden = true;
+  el("userPurgePassword").value = "";
+  el("userPurgeError").textContent = "";
+}
+
+async function submitUserPurgeAuth(event) {
+  event.preventDefault();
+  if (!state.pendingPurge) return;
+  const pw = el("userPurgePassword").value;
+  el("userPurgeError").textContent = "";
+  try {
+    await executeUserStoragePurge(state.pendingPurge.userId, state.pendingPurge.scope, pw);
+    closeUserPurgeAuth();
+  } catch (error) {
+    el("userPurgeError").textContent = error.message;
+  }
 }
 
 function localAssetCanDelete(asset) {
@@ -5754,8 +5932,11 @@ async function openLocalAssets() {
   el("localAssetsModal").hidden = false;
   el("localAssetsError").textContent = "";
   document.body.classList.add("modal-open");
-  await loadLocalAssetFolders();
-  await loadLocalAssets({ reset: true });
+  await Promise.all([
+    loadStorageSummary(),
+    loadLocalAssetFolders(),
+    loadLocalAssets({ reset: true }),
+  ]);
 }
 
 function closeLocalAssets() {
@@ -5777,7 +5958,7 @@ async function deleteLocalArtifacts() {
     const result = await api("/api/v1/assets/local/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ asset_ids: ids }) });
     state.localAssetChanged = Boolean(result.deleted?.length);
     state.localAssetSelected.clear();
-    await loadLocalAssets({ reset: true });
+    await Promise.all([loadStorageSummary(), loadLocalAssets({ reset: true })]);
     if (state.localAssetChanged) await refreshSharedData();
     if (result.rejected?.length) el("localAssetsError").textContent = localized(`${result.rejected.length} 项未能删除`, `${result.rejected.length} items could not be deleted`);
   } catch (error) {
@@ -5900,59 +6081,7 @@ async function parseSseResponse(response, onEvent) {
   }
 }
 
-async function assistMusic(task) {
-  showError("");
-  try {
-    await saveAiConfig();
-  } catch (error) {
-    return showError(error.message);
-  }
-  const source = promptInput.value.trim();
-  if (source.length < 2) return showError(localized("请先输入歌曲主题、曲风或创作要求", "Enter a song theme, style, or brief first"));
-  if (!el("aiEnabled").checked) {
-    openGlobalSettings("model");
-    return showError(localized("请在右上角设置的模型页签启用 AI 提示词优化", "Enable AI prompt assistance in the Model tab of Settings"));
-  }
-  const baseUrl = el("aiBaseUrl").value.trim();
-  const model = el("aiModel").value.trim();
-  if (!baseUrl || !model) {
-    openGlobalSettings("model");
-    return showError(localized("请在模型页签填写 OpenAI Base URL 和模型名称", "Enter an OpenAI Base URL and model in the Model tab of Settings"));
-  }
-  const button = task === "lyrics" ? el("writeLyrics") : el("optimizePrompt");
-  let output = "";
-  button.disabled = true;
-  let streamError = "";
-  try {
-    const response = await fetch("/api/v1/music/assist", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept-Language": state.locale === "en" ? "en-US,en;q=0.9" : "zh-CN" },
-      body: JSON.stringify({
-        task,
-        prompt: source,
-        lyrics: el("lyrics").value.trim(),
-        duration: Number(el("duration").value),
-        base_url: baseUrl,
-        model,
-      }),
-    });
-    await parseSseResponse(response, (type, data) => {
-      if (type === "delta") output += data.text || "";
-      if (type === "error") streamError = data.message || localized("AI 音乐辅助失败", "AI music assistance failed");
-    });
-    if (streamError) throw new Error(streamError);
-    if (!output.trim()) throw new Error(localized("AI 服务没有返回可用内容", "The AI service returned no usable content"));
-    if (task === "lyrics") el("lyrics").value = output.trim();
-    else promptInput.value = output.trim();
-  } catch (error) {
-    showError(error.message);
-  } finally {
-    button.disabled = false;
-  }
-}
-
 async function optimizePrompt() {
-  if (isMusic3()) return assistMusic("arrangement");
   showError("");
   try {
     await saveAiConfig();
@@ -5986,7 +6115,7 @@ async function optimizePrompt() {
         model,
         duration: Number(el("duration").value),
         model_variant: selectedVariant(),
-        execution_mode: isTTS() ? "tts" : isH3SA() ? "h3-sa" : isVDNH3() ? "vdn-h3" : "native",
+        execution_mode: isH3SA() ? "h3-sa" : isVDNH3() ? "vdn-h3" : "native",
         references: state.references.map((ref) => ({ type: ref.kind || ref.type, name: ref.name || ref.file?.name || "reference" })),
       }),
     });
@@ -6279,11 +6408,67 @@ function peeringExpiresIn() {
 
 function renderPeerList(peers) {
   el("peerList").innerHTML = peers.length
-    ? peers.map((peer) => `<div class="peer-row">
-        <span class="peer-row-copy"><strong>${escapeHtml(peer.name)}</strong><small>${escapeHtml(peer.base_url)}</small></span>
+    ? peers.map((peer) => {
+      const isClient = peer.peer_kind === "client" || !peer.base_url;
+      const subtitle = isClient
+        ? localized("移动客户端 · 已通过配对码授权连接", "Mobile client · Authorized via pairing code")
+        : peer.base_url;
+      return `<div class="peer-row">
+        <span class="peer-row-copy"><strong>${escapeHtml(peer.name)}</strong><small>${escapeHtml(subtitle)}</small></span>
         <button type="button" data-revoke-peer="${escapeHtml(peer.device_id)}">${t("revokeAccess")}</button>
-      </div>`).join("")
+      </div>`;
+    }).join("")
     : `<p class="quiet">${t("noPeers")}</p>`;
+}
+
+function renderPeerAddressChips(status) {
+  const box = el("peerAddressList");
+  if (!box) return;
+  const lanSet = new Set(status.lan_addresses || []);
+  const tsSet = new Set(status.tailscale_addresses || []);
+  const all = status.addresses || (status.address ? [status.address] : []);
+  if (all.length <= 0) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = all.map((addr) => {
+    const tag = tsSet.has(addr)
+      ? "Tailscale"
+      : lanSet.has(addr)
+        ? localized("局域网", "LAN")
+        : localized("本机", "Local");
+    return `<button class="peer-address-chip" type="button" data-copy-peer-url="${escapeHtml(addr)}" title="${escapeHtml(localized("点击复制地址", "Click to copy URL"))}"><b>${escapeHtml(tag)}</b><span>${escapeHtml(addr)}</span></button>`;
+  }).join("");
+}
+
+function renderNearbyPeers(items = state.nearbyPeers) {
+  const box = el("nearbyPeersList");
+  if (!box) return;
+  const connectedIds = new Set((state.peering?.peers || []).map((p) => p.device_id));
+  const candidates = (items || []).filter((item) => item.device_id && !connectedIds.has(item.device_id));
+  if (!candidates.length || !state.peering?.sharing_enabled) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = candidates.map((item) => {
+    const netLabel = item.via_tailscale ? "Tailscale" : localized("局域网自动发现", "LAN discovered");
+    return `<button class="nearby-peer-item" type="button" data-fill-peer-url="${escapeHtml(item.address)}">
+      <span><strong>${escapeHtml(item.machine_name || "H3 Studio")}</strong><small>${escapeHtml(netLabel)} · ${escapeHtml(item.address)}</small></span>
+      <span>${escapeHtml(localized("填入地址", "Use"))}</span>
+    </button>`;
+  }).join("");
+}
+
+async function scanNearbyPeers() {
+  try {
+    const payload = await api("/api/v1/peering/nearby");
+    state.nearbyPeers = payload.data || [];
+    renderNearbyPeers(state.nearbyPeers);
+  } catch {
+    /* discovery optional */
+  }
 }
 
 function renderPeeringStatus() {
@@ -6295,6 +6480,11 @@ function renderPeeringStatus() {
   el("pairingCode").textContent = enabled ? status.pairing_code : "------";
   el("pairingExpiry").textContent = enabled ? `${peeringExpiresIn()} ${t("pairingRefresh")}` : localized("互联已关闭", "Sharing disabled");
   el("peerAddress").value = status.address || "";
+  renderPeerAddressChips(status);
+  if (Array.isArray(status.nearby_peers)) {
+    state.nearbyPeers = status.nearby_peers;
+  }
+  renderNearbyPeers(state.nearbyPeers);
   el("peerConnectAddress").disabled = !enabled;
   el("peerConnectCode").disabled = !enabled;
   el("peerConnectForm").querySelector("button[type=submit]").disabled = !enabled;
@@ -6352,7 +6542,16 @@ function startPeeringPolling() {
   clearInterval(state.peeringPollTimer);
   state.peeringTimer = setInterval(() => {
     renderPeeringStatus();
+    if (state.peering?.sharing_enabled && peeringExpiresIn() <= 0 && !state.peeringPolling) {
+      refreshPeeringStatus({ notifyEvents: true });
+    }
   }, 1000);
+  state.peeringPollTimer = setInterval(() => {
+    if (!el("peeringModal").hidden) {
+      refreshPeeringStatus({ notifyEvents: true });
+      scanNearbyPeers();
+    }
+  }, 8000);
 }
 
 async function openPeeringDialog() {
@@ -6360,7 +6559,10 @@ async function openPeeringDialog() {
   document.body.classList.add("modal-open");
   el("peeringError").textContent = "";
   refreshIcons();
-  await refreshPeeringStatus({ notifyEvents: false });
+  await Promise.all([
+    refreshPeeringStatus({ notifyEvents: false }),
+    scanNearbyPeers(),
+  ]);
 }
 
 function closePeeringDialog() {
@@ -7002,6 +7204,32 @@ el("peerConnectCode").addEventListener("input", () => {
   el("peerConnectCode").value = el("peerConnectCode").value.replace(/\D/g, "").slice(0, 6);
 });
 el("peerConnectForm").addEventListener("submit", connectPeer);
+if (el("refreshNearbyPeers")) {
+  el("refreshNearbyPeers").addEventListener("click", () => scanNearbyPeers());
+}
+if (el("nearbyPeersList")) {
+  el("nearbyPeersList").addEventListener("click", (event) => {
+    const item = event.target.closest("[data-fill-peer-url]");
+    if (!item) return;
+    el("peerConnectAddress").value = item.dataset.fillPeerUrl || "";
+    el("peerConnectCode").focus();
+  });
+}
+if (el("peerAddressList")) {
+  el("peerAddressList").addEventListener("click", async (event) => {
+    const chip = event.target.closest("[data-copy-peer-url]");
+    if (!chip) return;
+    const url = chip.dataset.copyPeerUrl || "";
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(localized(`已复制地址：${url}`, `Copied URL: ${url}`));
+    } catch {
+      el("peerAddress").value = url;
+      el("peerAddress").select();
+    }
+  });
+}
 el("peerList").addEventListener("click", (event) => {
   const button = event.target.closest("[data-revoke-peer]");
   if (button) revokePeer(button.dataset.revokePeer);
@@ -7029,11 +7257,6 @@ el("optimizePrompt").addEventListener("click", () => {
   closeMentionMenu();
   removePendingMentionTrigger();
   optimizePrompt();
-});
-el("writeLyrics").addEventListener("click", () => {
-  closeMentionMenu();
-  removePendingMentionTrigger();
-  assistMusic("lyrics");
 });
 el("modelVariant").addEventListener("change", updateModelUi);
 el("executionMode").addEventListener("change", updateModelUi);
@@ -7078,6 +7301,7 @@ el("nodeList").addEventListener("click", (event) => {
   if (!action || !row) return;
   if (action.dataset.nodeAction === "edit") openNodeEditor(row.dataset.nodeId);
   if (action.dataset.nodeAction === "delete") deleteNode(row.dataset.nodeId);
+  if (action.dataset.nodeAction === "prepare-builtin") prepareBuiltinComfy(row.dataset.nodeId);
 });
 el("nodeList").addEventListener("change", (event) => {
   const input = event.target.closest('[data-node-action="power"]');
@@ -7170,6 +7394,14 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key === "Escape" && !el("videoUpscaleModal").hidden) {
     closeVideoUpscaleDialog();
+    return;
+  }
+  if (event.key === "Escape" && !el("userPurgeAuthModal").hidden) {
+    closeUserPurgeAuth();
+    return;
+  }
+  if (event.key === "Escape" && !el("accountGateModal").hidden && !state.accountGateBlocking) {
+    closeAccountGate();
     return;
   }
   if (event.key === "Escape" && !el("secretOverlay").hidden) closeSecretDialog();
@@ -7273,6 +7505,219 @@ window.addEventListener("resize", () => {
   requestAnimationFrame(updateScrollFades);
 });
 
+function updateAccountHeaderBadge() {
+  const btn = el("openAccountGate");
+  const text = el("accountBadgeText");
+  if (!btn || !text) return;
+  if (state.currentUser) {
+    text.textContent = state.currentUser.username;
+    btn.classList.add("is-logged-in");
+    btn.title = localized(`当前登录账户：${state.currentUser.username}（点击切换或退出）`, `Logged in as ${state.currentUser.username}`);
+  } else {
+    text.textContent = localized("未登录", "Guest");
+    btn.classList.remove("is-logged-in");
+    btn.title = localized("未登录（仅可见无账户归属文件，点击登录或注册）", "Not logged in (unassigned files only)");
+  }
+  btn.setAttribute("aria-label", btn.title);
+}
+
+function setAccountAuthMode(mode) {
+  state.accountMode = mode === "register" ? "register" : "login";
+  const isReg = state.accountMode === "register";
+  el("accountModeLogin")?.classList.toggle("is-active", !isReg);
+  el("accountModeLogin")?.setAttribute("aria-selected", String(!isReg));
+  el("accountModeRegister")?.classList.toggle("is-active", isReg);
+  el("accountModeRegister")?.setAttribute("aria-selected", String(isReg));
+  if (el("accountSubmitLabel")) {
+    el("accountSubmitLabel").textContent = isReg
+      ? localized("注册并登录进入", "Register & enter")
+      : localized("登录并进入工作台", "Sign in & enter");
+  }
+  if (el("accountPassword")) {
+    el("accountPassword").autocomplete = isReg ? "new-password" : "current-password";
+  }
+  if (el("accountAuthError")) el("accountAuthError").textContent = "";
+}
+
+async function loadAccountSession() {
+  try {
+    const payload = await api("/api/v1/accounts/session");
+    state.currentUser = payload.authenticated ? payload.user : null;
+  } catch {
+    state.currentUser = null;
+  }
+  updateAccountHeaderBadge();
+  return state.currentUser;
+}
+
+function openAccountGate({ blocking = false, forceForm = false } = {}) {
+  state.accountGateBlocking = Boolean(blocking);
+  const modal = el("accountGateModal");
+  const closeBtn = el("closeAccountGate");
+  const activeCard = el("accountActiveCard");
+  const authBox = el("accountAuthContainer");
+  if (closeBtn) closeBtn.hidden = Boolean(blocking);
+  if (el("accountAuthError")) el("accountAuthError").textContent = "";
+  const showActive = Boolean(state.currentUser) && !forceForm;
+  if (activeCard) activeCard.hidden = !showActive;
+  if (authBox) authBox.hidden = showActive;
+  if (showActive && state.currentUser) {
+    el("accountActiveName").textContent = state.currentUser.username;
+    el("accountActiveRole").textContent = state.currentUser.is_admin
+      ? localized("管理员账户 · 生成内容仅对当前账户可见", "Admin account · Generated files are private to this account")
+      : localized("已登录账户 · 生成内容仅对当前账户可见", "Signed-in account · Generated files are private to this account");
+  } else {
+    setAccountAuthMode(state.accountMode || "login");
+  }
+  modal.hidden = false;
+  document.body.classList.add("modal-open");
+  refreshIcons();
+  requestAnimationFrame(() => {
+    if (showActive) el("accountContinueActive")?.focus();
+    else el("accountUsername")?.focus();
+  });
+}
+
+function resolveAccountGate() {
+  state.accountGateBlocking = false;
+  el("accountGateModal").hidden = true;
+  const anyOpen = [...document.querySelectorAll(".modal-overlay:not(#accountGateModal), .secret-overlay, .asset-detail-layer")]
+    .some((node) => !node.hidden);
+  if (!anyOpen) document.body.classList.remove("modal-open");
+  updateAccountHeaderBadge();
+  const resolver = state.accountGateResolver;
+  state.accountGateResolver = null;
+  if (resolver) resolver();
+}
+
+function closeAccountGate() {
+  if (state.accountGateBlocking) return;
+  resolveAccountGate();
+}
+
+function promptAccountGateBeforeEntry() {
+  openAccountGate({ blocking: true });
+  return new Promise((resolve) => {
+    state.accountGateResolver = resolve;
+  });
+}
+
+async function applyAccountSwitchReload() {
+  state.incognito = false;
+  state.incognitoCode = "";
+  state.assetFolderId = "";
+  state.localAssetFolderId = "__root__";
+  state.peerRuntime = {};
+  updateIncognitoUi();
+  updateAccountHeaderBadge();
+  if (state.stream) {
+    connectEventStream();
+    await reloadModeData();
+    await refreshSharedRuntime().catch(() => {});
+  }
+}
+
+async function submitAccountAuth(event) {
+  event.preventDefault();
+  const username = el("accountUsername").value.trim();
+  const password = el("accountPassword").value;
+  const remember = Boolean(el("accountRemember")?.checked);
+  const endpoint = state.accountMode === "register" ? "/api/v1/accounts/register" : "/api/v1/accounts/login";
+  const btn = el("accountSubmitButton");
+  btn.disabled = true;
+  el("accountAuthError").textContent = "";
+  try {
+    const wasBootstrapped = Boolean(state.stream);
+    const result = await api(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, remember }),
+    });
+    state.currentUser = result.user || null;
+    state.accountToken = result.token || "";
+    el("accountPassword").value = "";
+    resolveAccountGate();
+    showToast(localized(`已登录账户：${state.currentUser?.username || username}`, `Signed in as ${state.currentUser?.username || username}`));
+    if (wasBootstrapped) await applyAccountSwitchReload();
+  } catch (error) {
+    el("accountAuthError").textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logoutAndEnterAsGuest() {
+  const wasBootstrapped = Boolean(state.stream);
+  try {
+    await api("/api/v1/accounts/logout", { method: "POST" });
+  } catch {
+    /* ignore */
+  }
+  state.currentUser = null;
+  state.accountToken = "";
+  resolveAccountGate();
+  if (wasBootstrapped) {
+    showToast(localized("已退出账户，当前仅显示无账户归属的文件", "Signed out; showing unassigned files only"));
+    await applyAccountSwitchReload();
+  }
+}
+
+if (el("openAccountGate")) {
+  el("openAccountGate").addEventListener("click", () => openAccountGate({ blocking: false }));
+}
+if (el("closeAccountGate")) {
+  el("closeAccountGate").addEventListener("click", closeAccountGate);
+}
+if (el("accountGateModal")) {
+  el("accountGateModal").addEventListener("click", (event) => {
+    if (event.target === el("accountGateModal") && !state.accountGateBlocking) closeAccountGate();
+  });
+}
+if (el("accountModeLogin")) {
+  el("accountModeLogin").addEventListener("click", () => setAccountAuthMode("login"));
+}
+if (el("accountModeRegister")) {
+  el("accountModeRegister").addEventListener("click", () => setAccountAuthMode("register"));
+}
+if (el("accountAuthForm")) {
+  el("accountAuthForm").addEventListener("submit", submitAccountAuth);
+}
+if (el("accountContinueActive")) {
+  el("accountContinueActive").addEventListener("click", () => resolveAccountGate());
+}
+if (el("accountSwitchAnother")) {
+  el("accountSwitchAnother").addEventListener("click", () => openAccountGate({ blocking: state.accountGateBlocking, forceForm: true }));
+}
+if (el("accountLogoutButton")) {
+  el("accountLogoutButton").addEventListener("click", logoutAndEnterAsGuest);
+}
+if (el("accountContinueGuest")) {
+  el("accountContinueGuest").addEventListener("click", () => {
+    if (state.currentUser) logoutAndEnterAsGuest();
+    else resolveAccountGate();
+  });
+}
+if (el("refreshStorageSummary")) {
+  el("refreshStorageSummary").addEventListener("click", () => loadStorageSummary());
+}
+if (el("userStorageList")) {
+  el("userStorageList").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-user-purge]");
+    if (!btn) return;
+    requestUserStoragePurge(btn.dataset.purgeUid || "", btn.dataset.userPurge || "outputs");
+  });
+}
+if (el("closeUserPurgeAuth")) el("closeUserPurgeAuth").addEventListener("click", closeUserPurgeAuth);
+if (el("cancelUserPurgeAuth")) el("cancelUserPurgeAuth").addEventListener("click", closeUserPurgeAuth);
+if (el("userPurgeAuthModal")) {
+  el("userPurgeAuthModal").addEventListener("click", (event) => {
+    if (event.target === el("userPurgeAuthModal")) closeUserPurgeAuth();
+  });
+}
+if (el("userPurgeAuthForm")) {
+  el("userPurgeAuthForm").addEventListener("submit", submitUserPurgeAuth);
+}
+
 async function initialize() {
   initConfirmDialog();
   applyTheme(currentTheme(), { persist: false });
@@ -7300,6 +7745,8 @@ async function initialize() {
   updateIncognitoUi();
   renderReferences();
   refreshIcons();
+  await loadAccountSession();
+  await promptAccountGateBeforeEntry();
   startPeeringPolling();
   connectEventStream();
   await Promise.allSettled([

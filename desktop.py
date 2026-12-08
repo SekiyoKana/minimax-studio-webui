@@ -12,7 +12,7 @@ from pathlib import Path
 
 APP_NAME = "MiniMax H3 Studio"
 DEFAULT_PORT = 38193
-DEFAULT_COMFY_URL = "http://100.77.224.102:8188"
+DEFAULT_COMFY_URL = "http://127.0.0.1:8188"
 
 
 def application_data_dir() -> Path:
@@ -63,7 +63,7 @@ def main() -> None:
     os.environ.setdefault("H3_PORT", str(port))
     os.environ.setdefault("H3_DESKTOP_MODE", "1")
     os.environ.setdefault("H3_DEFAULT_COMFY_URL", DEFAULT_COMFY_URL)
-    os.environ.setdefault("H3_DEFAULT_COMFY_NAME", "远端 ComfyUI · tapcash-llm")
+    os.environ.setdefault("H3_DEFAULT_COMFY_NAME", "内置 ComfyUI")
 
     import uvicorn
     import webview

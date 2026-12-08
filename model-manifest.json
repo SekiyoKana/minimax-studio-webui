@@ -1,134 +1,176 @@
 {
-  "schema_version": 1,
-  "generated_at": "2026-09-16",
+  "schema_version": 2,
+  "generated_at": "2026-12-08",
   "models": [
     {
       "id": "fl2va-fp8",
       "required": true,
+      "on_demand": true,
       "target": "diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
       "size_bytes": 20958205608,
       "sha256": "12944c1f7791637e7de12208aef04da82bd26b95271b1b47d817364315ade993",
       "license": "MiniMax H3 Community License Agreement",
       "sources": {
         "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-H3/resolve/76ec60097dff950063c12c76e1cd895a238f144d/diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+        "hf_mirror": "https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
         "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors"
       }
     },
     {
       "id": "ref2va-fp8",
       "required": true,
+      "on_demand": true,
       "target": "diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors",
       "size_bytes": 20958205608,
       "sha256": "f86f2f79ebd2d76eb8eeb46091e83982e6ff51d255747e7b16e92834b392b8e9",
       "license": "MiniMax H3 Community License Agreement",
       "sources": {
         "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-H3/resolve/0eb85c07af38ed6e0388fcd94b196338845781d6/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors",
+        "hf_mirror": "https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors",
         "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
       }
     },
     {
       "id": "qwen3vl-text-encoder",
       "required": true,
+      "on_demand": true,
       "target": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
       "size_bytes": 15687142551,
       "sha256": "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6",
       "license": "MiniMax H3 Community License Agreement and upstream Qwen terms",
       "sources": {
         "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-H3/resolve/160418ce87d04db418a33a0dbe904d5a2d774e3f/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "hf_mirror": "https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
       }
     },
     {
       "id": "audio-vae",
       "required": true,
+      "on_demand": true,
       "target": "vae/minimax_h3_audio_vae_fp32.safetensors",
       "size_bytes": 605254808,
       "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48",
       "license": "MiniMax H3 Community License Agreement",
       "sources": {
         "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-H3/resolve/dcdcca14e93e72d8cba0b6312771cf0779e85cc1/vae/minimax_h3_audio_vae_fp32.safetensors",
+        "hf_mirror": "https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/vae/minimax_h3_audio_vae_fp32.safetensors",
         "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/vae/minimax_h3_audio_vae_fp32.safetensors"
       }
     },
     {
       "id": "video-vae",
       "required": true,
+      "on_demand": true,
       "target": "vae/minimax_h3_video_vae_fp16.safetensors",
       "size_bytes": 5207808496,
       "sha256": "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522",
       "license": "MiniMax H3 Community License Agreement",
       "sources": {
         "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-H3/resolve/76fce18cb387285747955c88756974596c9a5bb8/vae/minimax_h3_video_vae_fp16.safetensors",
+        "hf_mirror": "https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/vae/minimax_h3_video_vae_fp16.safetensors",
         "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/eb8a16107c595128b3a578f82d2ce2f75920c355/vae/minimax_h3_video_vae_fp16.safetensors"
       }
     },
     {
       "id": "turbo-lora",
       "required": true,
+      "on_demand": true,
       "target": "loras/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
       "size_bytes": 1956193000,
       "sha256": "fb4c00361c94bad47f878d5e096c6cab2f45063b0968bd5756dcb7da6936f53e",
       "license": "Apache-2.0",
       "sources": {
+        "hf_mirror": "https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
         "huggingface": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
+      }
+    },
+    {
+      "id": "turbo-lora-4step",
+      "required": true,
+      "on_demand": true,
+      "target": "loras/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+      "size_bytes": 1956193000,
+      "sha256": "70103fd0d80a947ed4e7fe6f88915863d54ef22c5cab03bd5d2fd649385ffe1e",
+      "license": "Apache-2.0",
+      "sources": {
+        "hf_mirror": "https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+        "huggingface": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors"
       }
     },
     {
       "id": "ref2va-turbo-lora",
       "required": true,
+      "on_demand": true,
       "target": "loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
       "size_bytes": 1956193000,
       "sha256": "e56863a7524e0300729cbb7b64cc8b548d90698c1abbf7d83898b0122fbe1e81",
       "license": "Apache-2.0",
       "sources": {
+        "hf_mirror": "https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
         "huggingface": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
       }
     },
     {
-      "id": "music3-dit-int8",
+      "id": "ref2va-turbo-lora-4step",
       "required": true,
-      "target": "diffusion_models/minimax_music3_dit_int8_convrot.safetensors",
-      "size_bytes": 2502161682,
-      "sha256": "d6b959633e69899f99f3a92d6741c0fe79f26958a30811e50e372ef978b24d5f",
-      "license": "MiniMax Music 3 Community License Agreement",
+      "on_demand": true,
+      "target": "loras/minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+      "size_bytes": 1956193000,
+      "sha256": "b4da466e43588004097dfbcde245ccc439c34a26bc997cb76a0b53a1d549ea0d",
+      "license": "Apache-2.0",
       "sources": {
-        "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/diffusion_models/minimax_music3_dit_int8_convrot.safetensors",
-        "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/diffusion_models/minimax_music3_dit_int8_convrot.safetensors"
+        "hf_mirror": "https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+        "huggingface": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
       }
     },
     {
-      "id": "music3-text-encoder-int8",
-      "required": true,
-      "target": "text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
-      "size_bytes": 9196611886,
-      "sha256": "010b7416d2336a08c711bc22ee65849c9623069ddb7d89bec011a75699e52014",
-      "license": "MiniMax Music 3 Community License Agreement",
-      "sources": {
-        "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
-        "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors"
-      }
-    },
-    {
-      "id": "music3-dav",
-      "required": true,
-      "target": "vae/minimax_music3_dav.safetensors",
-      "size_bytes": 216696128,
-      "sha256": "2a32155b769be01445fcc2a8663b910fc9e1751e18dc1c3ec528064512d9ef0c",
-      "license": "MiniMax Music 3 Community License Agreement",
-      "sources": {
-        "modelscope": "https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/vae/minimax_music3_dav.safetensors",
-        "huggingface": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/vae/minimax_music3_dav.safetensors"
-      }
-    },
-    {
-      "id": "naughtytimes-lora",
+      "id": "10eros-max-v1-hybrid-bf16",
       "required": false,
-      "target": "loras/NaughtyTimes-lora-MINIMAXH3.safetensors",
-      "size_bytes": 2479265096,
-      "sha256": "69bf5e2158021b81d7519260ea1b6fdd66b6787211eaad3afa3375d57087effb",
-      "license": "Author terms apply",
-      "page_url": "https://huggingface.co/SexGod1979/NaughtyTimes_MiniMax-H3",
-      "availability": "The author repository returned HTTP 401 on 2026-08-07. Supply an authorized local file or URL when installing."
+      "on_demand": true,
+      "incognito": true,
+      "tier": "bf16",
+      "min_vram_mib": 46080,
+      "target": "diffusion_models/10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors",
+      "size_bytes": 40222982712,
+      "sha256": "204b9a5de0284e15f9c539a67bb82cf8cd39a8050041d0c859aae7cfbbdb476b",
+      "license": "MiniMax H3 Community License Agreement",
+      "sources": {
+        "hf_mirror": "https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors",
+        "huggingface": "https://huggingface.co/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors"
+      }
+    },
+    {
+      "id": "10eros-max-v1-hybrid-int8",
+      "required": false,
+      "on_demand": true,
+      "incognito": true,
+      "tier": "int8",
+      "min_vram_mib": 22528,
+      "target": "diffusion_models/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
+      "size_bytes": 22893198448,
+      "sha256": "776194990379ecaf81f8c56925164894f78f3ab27d905c23d85c1164f20ec5bc",
+      "license": "MiniMax H3 Community License Agreement",
+      "sources": {
+        "hf_mirror": "https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
+        "huggingface": "https://huggingface.co/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors"
+      }
+    },
+    {
+      "id": "10eros-max-beta5-w4a8-14gb",
+      "required": false,
+      "on_demand": true,
+      "incognito": true,
+      "tier": "w4a8-14gb",
+      "min_vram_mib": 14336,
+      "target": "diffusion_models/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors",
+      "size_bytes": 13997668774,
+      "sha256": "a8067999c65594b462d581c02b8a0573dd42d9812a14c586150a947c13388f2e",
+      "license": "MiniMax H3 Community License Agreement",
+      "sources": {
+        "hf_mirror": "https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors",
+        "huggingface": "https://huggingface.co/TenStrip/10Eros-Max/resolve/main/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors"
+      }
     }
   ]
 }

@@ -27,41 +27,61 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from .accounts import AccountStore, SESSION_COOKIE_NAME
+from .comfy_bootstrap import BuiltinComfyManager
 from .engine import create_engine, probe_node
+from .hardware import detect_hardware, resource_root
 from .i18n import translate_api_detail
 from .jobs import JobManager, JobStore, ROOT_FOLDER_ID, TERMINAL_STATES, UNFILED_FOLDER_ID, create_video_preview, output_file_name, output_file_stem, utc_now
 from .local_comfy import LocalComfySupervisor
 from .local_state import LocalStateStore
-from .music_prompts import MUSIC3_ARRANGEMENT_SYSTEM_PROMPT, MUSIC3_LYRICS_SYSTEM_PROMPT
+from .model_manager import ModelManager
 from .nodes import NodeRegistry
-from .peering import is_loopback_client, local_peer_addresses, normalize_peer_url
+from .peering import (
+    PairingRateLimiter,
+    PeeringDiscoveryService,
+    discover_network_endpoints,
+    is_loopback_client,
+    is_private_or_tailscale_client,
+    is_usable_advertised_ipv4,
+    local_peer_addresses,
+    normalize_peer_url,
+    routable_local_url_for_peer,
+)
 from .prompts import FL2VA_SYSTEM_PROMPT
 from .ref2va_prompts import REF2VA_SYSTEM_PROMPT
-from .tts_prompts import TTS_SYSTEM_PROMPT
 from .runninghub import assign_media_fields, normalize_parameters, output_media_type
 from .settings import settings
 from .workflows import REFERENCE_LIMITS, WorkflowRegistry, eligible_node_ids, validate_workflow_config
 
 
-ExecutionMode = Literal["native", "turbo-lora", "dual-sampling", "h3-sa", "vdn-h3", "h3-nsfw", "digital-human", "tts", "music3"]
-ModelVariant = Literal["fl2va-fp8", "ref2va-fp8", "music3-int8"]
+ExecutionMode = Literal["native", "turbo-lora", "dual-sampling", "h3-sa", "vdn-h3", "h3-nsfw", "digital-human"]
+ModelVariant = Literal["fl2va-fp8", "ref2va-fp8"]
 TaskType = Literal["generation", "upscale"]
 UpscaleCategory = Literal["real", "anime", "3d"]
 APP_VERSION = "1.0.0"
 UpscaleScale = int
+PEER_CLIENT_COOKIE_NAME = "h3_peer_token"
+PEER_LIBRARY_FOLDER_ID = "__peers__"
+_INTERNAL_PROXY_SECRET = secrets.token_urlsafe(32)
 
 
 settings.ensure_directories()
 store = JobStore(settings.jobs_dir)
-local_comfy = LocalComfySupervisor(
-    settings.data_dir / "local-comfy",
-    event_sink=store.system_log,
-)
+builtin_comfy = BuiltinComfyManager(settings.data_dir)
+model_manager = ModelManager(resource_root() / "model-manifest.json")
+account_store = AccountStore(settings.data_dir / "config.db")
+pairing_limiter = PairingRateLimiter()
 node_registry = NodeRegistry(settings.data_dir / "config.db")
 local_state = LocalStateStore(settings.data_dir / "config.db")
 workflow_registry = WorkflowRegistry(
     settings.data_dir / "config.db",
-    Path(__file__).resolve().parents[1] / "workflows",
+    resource_root() / "workflows",
+)
+local_comfy = LocalComfySupervisor(
+    settings.data_dir / "local-comfy",
+    event_sink=store.system_log,
+    on_ready=lambda _: manager.wake_health_check(),
 )
 manager = JobManager(
     store,
@@ -76,17 +96,28 @@ manager = JobManager(
     node_runtime_update=node_registry.update_runtime,
 )
 manager.exclude_runninghub_auto = local_state.general_settings()["exclude_runninghub_auto"]
+discovery_service = PeeringDiscoveryService(
+    http_port=settings.port,
+    status_provider=lambda: {
+        "device_id": local_state.device_id,
+        "machine_name": local_state.machine_name,
+        "sharing_enabled": local_state.sharing_enabled,
+        "version": APP_VERSION,
+    },
+)
 proxy_poll_tasks: dict[str, asyncio.Task] = {}
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     manager.start()
+    discovery_service.start()
     for job_id in store.active_proxy_job_ids():
         schedule_proxy_poll(job_id)
     try:
         yield
     finally:
+        discovery_service.stop()
         tasks = list(proxy_poll_tasks.values())
         for task in tasks:
             task.cancel()
@@ -98,9 +129,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="MiniMax H3 and Music3 API",
+    title="MiniMax H3 Studio API",
     version=APP_VERSION,
-    description="MiniMax H3 video and MiniMax Music3 audio generation through ComfyUI and RunningHub API nodes.",
+    description="MiniMax H3 video generation and ComfyUI / RunningHub workflow control service.",
     lifespan=lifespan,
 )
 
@@ -113,18 +144,53 @@ async def asset_cache_control(request: Request, call_next):
     return response
 
 
+def _extract_peer_client_token(request: Request | None) -> str:
+    if request is None:
+        return ""
+    header_tok = request.headers.get("x-h3-peer-token", "").strip()
+    if header_tok:
+        return header_tok
+    cookie_tok = request.cookies.get(PEER_CLIENT_COOKIE_NAME, "").strip()
+    if cookie_tok:
+        return cookie_tok
+    auth = request.headers.get("authorization", "")
+    return auth[7:].strip() if auth.startswith("Bearer ") else ""
+
+
+def _has_valid_paired_client_access(request: Request | None) -> bool:
+    if request is None or not local_state.sharing_enabled:
+        return False
+    client_host = request.client.host if request.client else None
+    if client_host and not is_private_or_tailscale_client(client_host):
+        return False
+    token = _extract_peer_client_token(request)
+    if not token:
+        return False
+    return local_state.authenticate_peer(token) is not None
+
+
 @app.middleware("http")
 async def desktop_network_boundary(request: Request, call_next):
-    if settings.desktop_mode and not is_loopback_client(request.client.host if request.client else None):
+    client_host = request.client.host if request.client else None
+    if settings.desktop_mode and not is_loopback_client(client_host):
         path = request.url.path
+        private_net = not client_host or is_private_or_tailscale_client(client_host)
         remote_allowed = (
             path == "/AGENT.md"
             or path == "/docs"
             or path == "/openapi.json"
-            or path == "/api/v1/peering/pair"
-            or path == "/api/v1/peering/revoke"
-            or path.startswith("/api/v1/peering/export/")
-            or path.startswith("/api/v1/peering/proxy/")
+            or (
+                private_net
+                and (
+                    path == "/api/v1/peering/discover"
+                    or path == "/api/v1/peering/pair"
+                    or path == "/api/v1/peering/pair-client"
+                    or path == "/api/v1/peering/revoke"
+                    or path.startswith("/api/v1/peering/export/")
+                    or path.startswith("/api/v1/peering/proxy/")
+                )
+            )
+            or _has_valid_paired_client_access(request)
         )
         if not remote_allowed:
             return JSONResponse(
@@ -205,16 +271,7 @@ class OptimizePromptRequest(BaseModel):
     references: list[dict[str, str]] = Field(default_factory=list, max_length=15)
     duration: float = Field(default=5, ge=1, le=300)
     model_variant: Literal["fl2va-fp8", "ref2va-fp8"] = "fl2va-fp8"
-    execution_mode: Literal["native", "h3-sa", "vdn-h3", "tts"] = "native"
-
-
-class MusicAssistRequest(BaseModel):
-    task: Literal["arrangement", "lyrics"]
-    prompt: str = Field(min_length=2, max_length=12000)
-    lyrics: str = Field(default="", max_length=12000)
-    duration: float = Field(default=60, ge=1, le=300)
-    base_url: str = Field(min_length=8, max_length=500)
-    model: str = Field(min_length=1, max_length=200)
+    execution_mode: Literal["native", "h3-sa", "vdn-h3"] = "native"
 
 
 class ComfyNodeCreate(BaseModel):
@@ -297,6 +354,25 @@ class GeneralSettingsUpdate(BaseModel):
     remote_records_key: str | None = Field(default=None, min_length=8, max_length=256)
     bind_local_comfyui: bool | None = None
     local_comfy_command: str | None = Field(default=None, max_length=2000)
+    eros_model_tier: Literal["auto", "bf16", "int8", "w4a8-14gb"] | None = None
+
+
+class BuiltinComfyPrepareRequest(BaseModel):
+    node_id: str | None = Field(default=None, max_length=120)
+    start_service: bool = False
+
+
+class AccountAuthRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=40)
+    password: str = Field(min_length=4, max_length=128)
+    remember: bool = True
+    device_name: str = Field(default="", max_length=80)
+
+
+class UserStoragePurgeRequest(BaseModel):
+    user_id: str = Field(default="", max_length=100)
+    scope: Literal["outputs", "cache", "all"] = "outputs"
+    password: str = Field(default="", max_length=128)
 
 
 class AssetArtifactsDeleteRequest(BaseModel):
@@ -321,9 +397,17 @@ class PeerPairRequest(BaseModel):
     device_id: str = Field(min_length=8, max_length=100)
     device_name: str = Field(min_length=1, max_length=80)
     address: str = Field(min_length=8, max_length=500)
+    addresses: list[str] = Field(default_factory=list, max_length=16)
     code: str = Field(min_length=6, max_length=6)
     callback_token: str = Field(min_length=20, max_length=200)
     records_key: str = Field(min_length=8, max_length=256)
+
+
+class PeerClientPairRequest(BaseModel):
+    device_id: str = Field(min_length=8, max_length=100)
+    device_name: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=6, max_length=6)
+    client_type: Literal["android", "client"] = "android"
 
 
 class IncognitoAuthRequest(BaseModel):
@@ -331,6 +415,7 @@ class IncognitoAuthRequest(BaseModel):
 
 
 async def authorize(
+    request: Request = None,
     authorization: Annotated[str | None, Header()] = None,
     api_cookie: Annotated[str | None, Cookie(alias="h3_api_key")] = None,
 ) -> None:
@@ -338,8 +423,35 @@ async def authorize(
         return
     if authorization == f"Bearer {settings.api_key}" or api_cookie == settings.api_key:
         return
+    if _has_valid_paired_client_access(request):
+        return
     if authorization != f"Bearer {settings.api_key}":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的 API Key")
+
+
+def _extract_user_session_token(request: Request | None) -> str:
+    if request is None:
+        return ""
+    header_tok = request.headers.get("x-h3-user-token", "").strip()
+    if header_tok:
+        return header_tok
+    return request.cookies.get(SESSION_COOKIE_NAME, "").strip()
+
+
+def resolve_request_user(request: Request | None) -> dict[str, Any] | None:
+    token = _extract_user_session_token(request)
+    if not token:
+        return None
+    return account_store.authenticate_session(token)
+
+
+def resolve_owner_user_id(request: Request | None) -> str:
+    user = resolve_request_user(request)
+    return str(user["id"]) if user else ""
+
+
+def job_belongs_to_owner(job: dict[str, Any], owner_user_id: str) -> bool:
+    return str(job.get("owner_user_id") or "") == owner_user_id
 
 
 def align_frames(duration: float) -> int:
@@ -357,20 +469,6 @@ def validate_generation(
     execution_mode: str = "native",
 ) -> None:
     if execution_mode == "upscale":
-        return
-    if execution_mode == "music3":
-        if not 1 <= duration <= 300:
-            raise HTTPException(status_code=422, detail="Music3 时长范围为 1–300 秒")
-        if steps != 30:
-            raise HTTPException(status_code=422, detail="Music3 固定使用 30 步")
-        return
-    if execution_mode == "tts":
-        if width != 32 or height != 32:
-            raise HTTPException(status_code=422, detail="H3 TTS 固定使用 32×32 画面尺寸")
-        if not 1 <= duration <= 15:
-            raise HTTPException(status_code=422, detail="H3 TTS 时长范围为 1–15 秒")
-        if not 4 <= steps <= 50:
-            raise HTTPException(status_code=422, detail="H3 TTS 采样步数范围为 4–50")
         return
     if execution_mode == "dual-sampling":
         if not 1 <= duration <= 15:
@@ -482,16 +580,6 @@ def validate_references(
         if len(kinds) != 1 or kinds[0] not in {"image", "video"}:
             raise HTTPException(status_code=422, detail="超分任务需要上传 1 张图片或 1 段视频")
         return
-    if execution_mode == "music3":
-        if kinds:
-            raise HTTPException(status_code=422, detail="Music3 不使用参考素材")
-        return
-    if execution_mode == "tts":
-        if model_variant != "ref2va-fp8" or any(kind != "audio" for kind in kinds):
-            raise HTTPException(status_code=422, detail="H3 TTS 仅支持 0 至 3 段音频参考")
-        if len(kinds) > 3:
-            raise HTTPException(status_code=422, detail="H3 TTS 最多支持 3 段音频参考")
-        return
     if execution_mode == "dual-sampling":
         if model_variant != "ref2va-fp8" or not kinds or any(kind != "image" for kind in kinds):
             raise HTTPException(status_code=422, detail="双采工作流需要至少一张图片参考")
@@ -520,13 +608,9 @@ def validate_execution_mode(
 ) -> None:
     if execution_mode == "upscale":
         return
-    if execution_mode == "music3":
-        if model_variant != "music3-int8":
-            raise HTTPException(status_code=422, detail="Music3 执行方案仅支持 Music3 INT8")
-        return
-    if model_variant == "music3-int8":
-        raise HTTPException(status_code=422, detail="Music3 INT8 必须使用 Music3 执行方案")
     if execution_mode in {"native", "turbo-lora"}:
+        if model_variant not in {"fl2va-fp8", "ref2va-fp8"}:
+            raise HTTPException(status_code=422, detail="不支持的模型规格")
         return
     if execution_mode == "h3-sa":
         if model_variant not in {"fl2va-fp8", "ref2va-fp8"}:
@@ -544,16 +628,12 @@ def validate_execution_mode(
         if model_variant != "ref2va-fp8":
             raise HTTPException(status_code=422, detail="数字人模式仅支持 Ref2VA FP8")
         return
-    if execution_mode == "tts":
-        if model_variant != "ref2va-fp8":
-            raise HTTPException(status_code=422, detail="H3 TTS 模式仅支持 Ref2VA FP8")
-        return
     if execution_mode != "h3-nsfw":
         raise HTTPException(status_code=422, detail="不支持的执行方案")
     if not incognito:
         raise HTTPException(status_code=403, detail="H3 NSFW 模式仅限无痕模式")
-    if model_variant != "ref2va-fp8":
-        raise HTTPException(status_code=422, detail="H3 NSFW 模式仅支持 Ref2VA FP8")
+    if model_variant not in {"fl2va-fp8", "ref2va-fp8"}:
+        raise HTTPException(status_code=422, detail="H3 NSFW 模式仅支持 FL2VA FP8 或 Ref2VA FP8")
 
 
 def validate_upscale_parameters(
@@ -582,7 +662,7 @@ def validate_auto_upscale_parameters(
         return
     if provider != "comfyui":
         raise HTTPException(status_code=422, detail="自动超分需要使用 ComfyUI 节点")
-    if task_type != "generation" or execution_mode in {"music3", "tts"} or model_variant == "music3-int8":
+    if task_type != "generation":
         raise HTTPException(status_code=422, detail="当前任务类型不支持生成后自动超分")
     if not category or scale not in {2, 4}:
         raise HTTPException(status_code=422, detail="自动超分参数无效")
@@ -783,6 +863,147 @@ def node_url_is_local(url: str) -> bool:
     return bool(host) and host in LOCAL_NODE_HOSTS
 
 
+def _is_builtin_comfy_path(launch_path: str) -> bool:
+    cleaned = (launch_path or "").strip()
+    if not cleaned:
+        return True
+    try:
+        resolved = builtin_comfy.resolve_comfy_root(cleaned).resolve()
+        resolved.relative_to(builtin_comfy.base_dir.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _resolve_target_comfy_root(node_id: str | None = None) -> tuple[str, Path]:
+    if node_id:
+        row = node_registry.get(node_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="推理节点不存在")
+        lp = str(row.get("launch_path") or "")
+        return lp, builtin_comfy.resolve_comfy_root(lp)
+    for row in node_registry.list(enabled_only=False):
+        if row.get("provider") == "comfyui" and node_url_is_local(str(row.get("url") or "")):
+            lp = str(row.get("launch_path") or "")
+            return lp, builtin_comfy.resolve_comfy_root(lp)
+    return "", builtin_comfy.default_comfy_root
+
+
+def _can_auto_prepare_node(node_config: Any) -> bool:
+    if settings.engine_backend != "comfyui" or settings.fake_engine:
+        return False
+    provider = str(getattr(node_config, "provider", None) or (node_config.get("provider") if isinstance(node_config, dict) else "comfyui"))
+    url = str(getattr(node_config, "url", None) or (node_config.get("url") if isinstance(node_config, dict) else ""))
+    if provider != "comfyui" or not node_url_is_local(url):
+        return False
+    return bool(local_state.general_settings(include_secret=False)["bind_local_comfyui"])
+
+
+def _prepare_node_for_job(
+    node_config: Any,
+    job: dict[str, Any],
+    progress_cb: Any,
+    cancelled_cb: Any,
+) -> None:
+    if not _can_auto_prepare_node(node_config):
+        return
+    node_id = str(getattr(node_config, "id", None) or node_config.get("id"))
+    node_name = str(getattr(node_config, "name", None) or node_config.get("name") or node_id)
+    node_url = str(getattr(node_config, "url", None) or node_config.get("url") or "")
+    node_row = node_registry.get(node_id) or {}
+    raw_launch_path = str(node_row.get("launch_path") or "").strip()
+    is_builtin = _is_builtin_comfy_path(raw_launch_path)
+
+    wf_classes: set[str] | None = None
+    snap_graph = (job.get("workflow_snapshot") or {}).get("workflow_json")
+    if isinstance(snap_graph, dict):
+        wf_classes = {
+            str(n.get("class_type"))
+            for n in snap_graph.values()
+            if isinstance(n, dict) and n.get("class_type")
+        }
+
+    nodes_changed = False
+    if is_builtin:
+        boot = builtin_comfy.ensure_installed(
+            raw_launch_path,
+            workflow_classes=wf_classes,
+            progress_cb=progress_cb,
+            cancelled_cb=cancelled_cb,
+        )
+        effective_launch_path = str(boot["comfy_root"])
+        nodes_changed = bool(boot.get("nodes_changed"))
+    else:
+        effective_launch_path = raw_launch_path
+
+    comfy_root = builtin_comfy.resolve_comfy_root(effective_launch_path)
+    hw = detect_hardware(settings.data_dir)
+    general = local_state.general_settings(include_secret=False)
+    if is_builtin or (comfy_root / "main.py").is_file():
+        req_models = model_manager.resolve_for_job(
+            job,
+            effective_vram_mib=int(hw.get("effective_vram_mib") or 24576),
+            eros_tier=str(general.get("eros_model_tier") or "auto"),
+        )
+        if req_models:
+            model_manager.ensure_models(
+                comfy_root,
+                req_models,
+                progress_cb=progress_cb,
+                cancelled_cb=cancelled_cb,
+            )
+            if job.get("id") and store.get(str(job["id"])):
+                store.update(str(job["id"]), request=job["request"])
+
+    online = False
+    try:
+        probe_node(node_config)
+        online = True
+    except Exception:
+        online = False
+
+    if online and nodes_changed and local_comfy.status(node_id).get("managed"):
+        try:
+            local_comfy.stop(node_id)
+            online = False
+        except ValueError:
+            pass
+
+    if not online:
+        progress_cb(13, f"正在启动本地 ComfyUI 服务（{node_name}）…")
+        local_comfy.start(
+            node_id,
+            node_name,
+            node_url,
+            effective_launch_path,
+            command_template=general.get("local_comfy_command"),
+            extra_args=hw.get("recommended_comfy_args") if is_builtin else None,
+        )
+        deadline = time.monotonic() + 90.0
+        last_err: Exception | None = None
+        while time.monotonic() < deadline:
+            if cancelled_cb():
+                raise InterruptedError("cancelled while waiting for local ComfyUI")
+            rt = local_comfy.status(node_id)
+            if rt.get("status") == "failed":
+                raise RuntimeError(f"本地 ComfyUI 启动失败：{rt.get('last_error') or '请检查运行日志'}")
+            try:
+                probe_node(node_config)
+                online = True
+                break
+            except Exception as exc:
+                last_err = exc
+                time.sleep(1.5)
+        if not online:
+            raise RuntimeError(f"等待本地 ComfyUI 就绪超时：{last_err or node_url}")
+        manager.wake_health_check()
+
+
+if settings.engine_backend == "comfyui" and not settings.fake_engine:
+    manager.can_auto_prepare_node = _can_auto_prepare_node
+    manager.node_prepare_hook = _prepare_node_for_job
+
+
 @app.get("/api/v1/comfy/nodes", dependencies=[Depends(authorize)])
 async def list_comfy_nodes():
     statuses = {item["id"]: item for item in manager.nodes_public()}
@@ -791,14 +1012,22 @@ async def list_comfy_nodes():
     for row in node_registry.list(enabled_only=False):
         status_data = statuses.get(row["id"], {})
         is_local = node_url_is_local(str(row.get("url") or ""))
+        is_builtin = bool(
+            is_local
+            and row.get("provider") == "comfyui"
+            and _is_builtin_comfy_path(str(row.get("launch_path") or ""))
+        )
         item = {
             **row,
             **status_data,
             "local": is_local,
+            "builtin": is_builtin,
         }
         if bind_local and is_local and row.get("provider") == "comfyui":
             item["takeover"] = True
             item["local_runtime"] = local_comfy.status(row["id"])
+            if is_builtin:
+                item["builtin_status"] = builtin_comfy.status(str(row.get("launch_path") or ""))
         nodes.append(item)
     return {
         "data": nodes,
@@ -823,20 +1052,121 @@ def _local_comfy_node(node_id: str) -> dict[str, Any]:
 @app.post("/api/v1/comfy/nodes/{node_id}/local-comfy/start", dependencies=[Depends(authorize)])
 async def start_local_comfy_node(node_id: str):
     node = _local_comfy_node(node_id)
+    raw_launch_path = str(node.get("launch_path") or "")
+    extra_args: list[str] | None = None
+    if _is_builtin_comfy_path(raw_launch_path):
+        try:
+            boot = await asyncio.to_thread(
+                builtin_comfy.ensure_installed,
+                raw_launch_path,
+                progress_cb=lambda _pct, stg: store.system_log(f"[内置 ComfyUI] {stg}"),
+            )
+            raw_launch_path = str(boot["comfy_root"])
+            extra_args = list((boot.get("hardware") or {}).get("recommended_comfy_args") or [])
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"内置 ComfyUI 环境准备失败：{exc}") from exc
+    start_kwargs: dict[str, Any] = {
+        "command_template": local_state.general_settings().get("local_comfy_command"),
+    }
+    if extra_args:
+        start_kwargs["extra_args"] = extra_args
     try:
         runtime = await asyncio.to_thread(
             local_comfy.start,
             node_id,
             str(node.get("name") or node_id),
             str(node.get("url") or ""),
-            str(node.get("launch_path") or ""),
-            command_template=local_state.general_settings().get("local_comfy_command"),
+            raw_launch_path,
+            **start_kwargs,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if runtime.get("status") == "running":
         manager.wake_health_check()
     return {"node_id": node_id, "local_runtime": runtime}
+
+
+@app.get("/api/v1/builtin-comfy/status", dependencies=[Depends(authorize)])
+async def get_builtin_comfy_status(node_id: Annotated[str | None, Query(max_length=120)] = None):
+    launch_path, _ = _resolve_target_comfy_root(node_id)
+    payload = await asyncio.to_thread(builtin_comfy.status, launch_path)
+    payload["eros_model_tier"] = local_state.general_settings(include_secret=False)["eros_model_tier"]
+    return payload
+
+
+@app.post("/api/v1/builtin-comfy/prepare", dependencies=[Depends(authorize)])
+async def prepare_builtin_comfy(payload: BuiltinComfyPrepareRequest = BuiltinComfyPrepareRequest()):
+    launch_path, _ = _resolve_target_comfy_root(payload.node_id)
+    try:
+        status_payload = await asyncio.to_thread(
+            builtin_comfy.ensure_installed,
+            launch_path,
+            progress_cb=lambda _pct, stg: store.system_log(f"[内置 ComfyUI] {stg}"),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"内置 ComfyUI 环境准备失败：{exc}") from exc
+    if payload.start_service and payload.node_id:
+        await start_local_comfy_node(payload.node_id)
+        status_payload["local_runtime"] = local_comfy.status(payload.node_id)
+    return status_payload
+
+
+@app.get("/api/v1/models", dependencies=[Depends(authorize)])
+async def list_models(
+    node_id: Annotated[str | None, Query(max_length=120)] = None,
+    incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+):
+    _, comfy_root = _resolve_target_comfy_root(node_id)
+    incognito = incognito_code_is_valid(incognito_code)
+    items = [
+        item
+        for item in model_manager.status_all(comfy_root)
+        if not item.get("incognito") or incognito
+    ]
+    return {
+        "data": items,
+        "comfy_root": str(comfy_root),
+        "hardware": detect_hardware(settings.data_dir),
+        "eros_model_tier": local_state.general_settings(include_secret=False)["eros_model_tier"],
+    }
+
+
+@app.post("/api/v1/models/{model_id}/download", dependencies=[Depends(authorize)])
+async def download_model_endpoint(
+    model_id: str,
+    node_id: Annotated[str | None, Query(max_length=120)] = None,
+    incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+):
+    model = model_manager.get(model_id)
+    if not model:
+        raise HTTPException(status_code=404, detail="未知模型 ID")
+    if model.get("incognito") and not incognito_code_is_valid(incognito_code):
+        raise HTTPException(status_code=403, detail="私密模型仅在无痕模式中可下载")
+    _, comfy_root = _resolve_target_comfy_root(node_id)
+    try:
+        await asyncio.to_thread(
+            model_manager.ensure_models,
+            comfy_root,
+            [model],
+            progress_cb=lambda _pct, stg: store.system_log(f"[模型按需下载] {stg}"),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    matched = next((m for m in model_manager.status_all(comfy_root) if m["id"] == model_id), None)
+    return {"downloaded": True, "model": matched}
+
+
+@app.delete("/api/v1/models/{model_id}", dependencies=[Depends(authorize)])
+async def delete_model_endpoint(
+    model_id: str,
+    node_id: Annotated[str | None, Query(max_length=120)] = None,
+):
+    _, comfy_root = _resolve_target_comfy_root(node_id)
+    try:
+        removed = await asyncio.to_thread(model_manager.delete_model, comfy_root, model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"id": model_id, "deleted": removed}
 
 
 @app.post("/api/v1/comfy/nodes/{node_id}/local-comfy/stop", dependencies=[Depends(authorize)])
@@ -1072,13 +1402,20 @@ async def synchronize_workflow(workflow_id: str, node_ids: list[str], *, confirm
     return list(await asyncio.gather(*(synchronize_one(node_id) for node_id in node_ids)))
 
 
+def require_workflow_owner(workflow: dict[str, Any], owner_user_id: str) -> None:
+    if workflow.get("source") == "custom" and str(workflow.get("owner_user_id") or "") != owner_user_id:
+        raise HTTPException(status_code=404, detail="工作流不存在")
+
+
 @app.get("/api/v1/workflows", dependencies=[Depends(authorize)])
 async def list_workflows(
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     incognito = incognito_code_is_valid(incognito_code)
     data = []
-    for workflow in workflow_registry.list():
+    for workflow in workflow_registry.list(owner_user_id=owner_id):
         if workflow.get("incognito_only") and not incognito:
             continue
         response = workflow_response(workflow["id"], include_graph=False)
@@ -1091,7 +1428,9 @@ async def list_workflows(
 async def create_workflow(
     payload: WorkflowConfigCreate,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     if incognito_code and not incognito_code_is_valid(incognito_code):
         raise HTTPException(status_code=403, detail="无痕模式授权已失效")
     incognito_only = incognito_code_is_valid(incognito_code)
@@ -1112,6 +1451,7 @@ async def create_workflow(
             target_node_ids,
             payload.visible_in_composer,
             incognito_only=incognito_only,
+            owner_user_id=owner_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1123,10 +1463,13 @@ async def create_workflow(
 async def get_workflow(
     workflow_id: str,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     workflow = workflow_registry.get(workflow_id)
     if not workflow:
         raise HTTPException(status_code=404, detail="工作流不存在")
+    require_workflow_owner(workflow, owner_id)
     require_workflow_access(workflow, incognito_code)
     result = workflow_response(workflow_id)
     if not result:
@@ -1139,10 +1482,13 @@ async def update_workflow(
     workflow_id: str,
     payload: WorkflowConfigUpdate,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     existing = workflow_registry.get(workflow_id)
     if not existing:
         raise HTTPException(status_code=404, detail="工作流不存在")
+    require_workflow_owner(existing, owner_id)
     require_workflow_access(existing, incognito_code)
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
     if existing["source"] == "preset":
@@ -1198,10 +1544,13 @@ async def update_workflow(
 async def delete_workflow(
     workflow_id: str,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     existing = workflow_registry.get(workflow_id)
     if not existing:
         raise HTTPException(status_code=404, detail="工作流不存在")
+    require_workflow_owner(existing, owner_id)
     require_workflow_access(existing, incognito_code)
     if existing["source"] != "custom":
         raise HTTPException(status_code=409, detail="内置预设不能删除")
@@ -1226,10 +1575,13 @@ async def sync_workflow(
     workflow_id: str,
     payload: WorkflowSyncRequest = WorkflowSyncRequest(),
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     workflow = workflow_registry.get(workflow_id)
     if not workflow:
         raise HTTPException(status_code=404, detail="工作流不存在")
+    require_workflow_owner(workflow, owner_id)
     require_workflow_access(workflow, incognito_code)
     if workflow["source"] != "custom":
         raise HTTPException(status_code=409, detail="内置预设无需同步")
@@ -1280,6 +1632,80 @@ async def update_ai_settings(payload: AISettingsUpdate):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/accounts/session", dependencies=[Depends(authorize)])
+async def get_account_session(request: Request = None):
+    user = resolve_request_user(request)
+    all_users = account_store.list_users()
+    return {
+        "authenticated": bool(user),
+        "user": user,
+        "account_count": len(all_users),
+    }
+
+
+def _account_session_response(
+    user: dict[str, Any], token: str, *, remember: bool, status_code: int = 200
+) -> JSONResponse:
+    max_age = 30 * 24 * 3600 if remember else 24 * 3600
+    response = JSONResponse(
+        status_code=status_code,
+        content={
+            "authenticated": True,
+            "user": user,
+            "token": token,
+        },
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/v1/accounts/register", status_code=201, dependencies=[Depends(authorize)])
+async def register_account(payload: AccountAuthRequest, request: Request = None):
+    client_kind = "android" if (request and request.headers.get("x-h3-client") == "android") else "web"
+    try:
+        user, token = account_store.register(
+            payload.username,
+            payload.password,
+            remember=payload.remember,
+            client_kind=client_kind,
+            device_name=payload.device_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _account_session_response(user, token, remember=payload.remember, status_code=201)
+
+
+@app.post("/api/v1/accounts/login", dependencies=[Depends(authorize)])
+async def login_account(payload: AccountAuthRequest, request: Request = None):
+    client_kind = "android" if (request and request.headers.get("x-h3-client") == "android") else "web"
+    try:
+        user, token = account_store.login(
+            payload.username,
+            payload.password,
+            remember=payload.remember,
+            client_kind=client_kind,
+            device_name=payload.device_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return _account_session_response(user, token, remember=payload.remember, status_code=201)
+
+
+@app.post("/api/v1/accounts/logout", dependencies=[Depends(authorize)])
+async def logout_account(request: Request = None):
+    account_store.logout(_extract_user_session_token(request))
+    response = JSONResponse(content={"authenticated": False, "user": None})
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return response
+
+
 def peer_bearer_token(request: Request) -> str:
     authorization = request.headers.get("authorization", "")
     prefix = "Bearer "
@@ -1297,7 +1723,8 @@ def authenticate_peer_request(request: Request, allow_disabled: bool = False) ->
 
 def peer_status_payload() -> dict[str, Any]:
     revision, events = local_state.events_since(0)
-    addresses = local_peer_addresses(settings.port)
+    endpoints = discover_network_endpoints(settings.port)
+    addresses = endpoints["addresses"]
     return {
         "device_id": local_state.device_id,
         "machine_name": local_state.machine_name,
@@ -1305,8 +1732,12 @@ def peer_status_payload() -> dict[str, Any]:
         "pairing_code": local_state.pairing_code(),
         "pairing_expires_in": 30 - int(time.time()) % 30,
         "addresses": addresses,
+        "lan_addresses": endpoints["lan_addresses"],
+        "tailscale_addresses": endpoints["tailscale_addresses"],
+        "magic_dns_url": endpoints["magic_dns_url"],
         "address": addresses[0],
         "peers": local_state.peers(),
+        "nearby_peers": discovery_service.nearby_peers(),
         "revision": revision,
         "events": events[-20:],
     }
@@ -1527,19 +1958,117 @@ async def update_peering_settings(payload: PeeringSettingsUpdate):
     return peer_status_payload()
 
 
+@app.get("/api/v1/peering/discover")
+async def discover_peer_endpoint(request: Request):
+    client_host = request.client.host if request.client else None
+    if client_host and not is_private_or_tailscale_client(client_host):
+        raise HTTPException(status_code=403, detail="仅允许局域网或 Tailscale 设备发现")
+    token = _extract_peer_client_token(request)
+    paired_peer = local_state.authenticate_peer(token) if token else None
+    endpoints = await asyncio.to_thread(discover_network_endpoints, settings.port)
+    sharing = bool(local_state.sharing_enabled)
+    return {
+        "service": "minimax-h3-studio",
+        "version": APP_VERSION,
+        "device_id": local_state.device_id,
+        "machine_name": local_state.machine_name,
+        "sharing_enabled": sharing,
+        "paired": bool(paired_peer) and sharing,
+        "paired_device_id": str(paired_peer["device_id"]) if (paired_peer and sharing) else "",
+        "addresses": endpoints["addresses"] if sharing else [],
+        "lan_addresses": endpoints["lan_addresses"] if sharing else [],
+        "tailscale_addresses": endpoints["tailscale_addresses"] if sharing else [],
+    }
+
+
+@app.get("/api/v1/peering/nearby", dependencies=[Depends(authorize)])
+async def list_nearby_peers():
+    await asyncio.to_thread(discovery_service.probe_now)
+    return {"data": discovery_service.nearby_peers()}
+
+
+@app.post("/api/v1/peering/pair-client")
+async def pair_client_device(payload: PeerClientPairRequest, request: Request = None):
+    client_ip = (request.client.host if request and request.client else "") or "local"
+    if client_ip != "local" and not is_private_or_tailscale_client(client_ip):
+        raise HTTPException(status_code=403, detail="仅允许局域网或 Tailscale 设备配对")
+    if not local_state.sharing_enabled:
+        raise HTTPException(status_code=403, detail="远端设备未开启互联功能")
+    if not pairing_limiter.check_allowed(client_ip):
+        raise HTTPException(status_code=429, detail="配对尝试过于频繁，请稍后再试")
+    if not local_state.verify_pairing_code(payload.code):
+        pairing_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail="本机互联密钥已失效")
+    if payload.device_id == local_state.device_id:
+        raise HTTPException(status_code=422, detail="不能与本机自身进行互联配对")
+    if not pairing_limiter.try_consume_code(payload.code):
+        raise HTTPException(status_code=401, detail="本机互联密钥已失效")
+    pairing_limiter.clear_failures(client_ip)
+    access_token = secrets.token_urlsafe(32)
+    try:
+        local_state.upsert_peer(
+            device_id=payload.device_id,
+            name=payload.device_name,
+            base_url="",
+            access_token="",
+            inbound_token=access_token,
+            peer_kind="client",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    endpoints = await asyncio.to_thread(discover_network_endpoints, settings.port)
+    body = {
+        "paired": True,
+        "device_id": local_state.device_id,
+        "machine_name": local_state.machine_name,
+        "access_token": access_token,
+        "address": endpoints["addresses"][0],
+        "addresses": endpoints["addresses"],
+        "lan_addresses": endpoints["lan_addresses"],
+        "tailscale_addresses": endpoints["tailscale_addresses"],
+    }
+    response = JSONResponse(content=body)
+    response.set_cookie(
+        key=PEER_CLIENT_COOKIE_NAME,
+        value=access_token,
+        max_age=30 * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+def _normalize_optional_urls(candidates: list[Any], exclude: str = "") -> list[str]:
+    normalized: list[str] = []
+    for raw in candidates:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        try:
+            url = normalize_peer_url(raw)
+        except ValueError:
+            continue
+        if url != exclude and url not in normalized:
+            normalized.append(url)
+    return normalized
+
+
 @app.post("/api/v1/peering/connect", dependencies=[Depends(authorize)])
 async def connect_peer(payload: PeerConnectRequest):
     if not local_state.sharing_enabled:
         raise HTTPException(status_code=403, detail="请先开启本机互联功能")
     try:
-        address = normalize_peer_url(payload.address)
+        address = await asyncio.to_thread(normalize_peer_url, payload.address)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    local_callback_url = await asyncio.to_thread(routable_local_url_for_peer, address, settings.port)
+    local_endpoints = await asyncio.to_thread(discover_network_endpoints, settings.port)
     callback_token = secrets.token_urlsafe(32)
     body = {
         "device_id": local_state.device_id,
         "device_name": local_state.machine_name,
-        "address": local_peer_addresses(settings.port)[0],
+        "address": local_callback_url,
+        "addresses": local_endpoints["addresses"],
         "code": payload.code,
         "callback_token": callback_token,
         "records_key": local_state.get_setting("remote_records_key"),
@@ -1553,23 +2082,36 @@ async def connect_peer(payload: PeerConnectRequest):
                     detail = response.json().get("detail")
                 except (ValueError, AttributeError):
                     detail = None
-                raise HTTPException(status_code=422, detail=detail or "远端设备拒绝了互联请求")
+                raise HTTPException(
+                    status_code=429 if response.status_code == 429 else 422,
+                    detail=detail or "远端设备拒绝了互联请求",
+                )
             result = response.json()
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=f"无法连接远端设备：{exc}") from exc
+    remote_device_id = str(result.get("device_id") or "")
+    if remote_device_id == local_state.device_id:
+        raise HTTPException(status_code=422, detail="不能与本机自身进行互联配对")
     try:
-        remote_address = normalize_peer_url(str(result.get("address") or address))
+        # Preserve `address` (the URL proven reachable over LAN or Tailscale) as primary base_url!
+        remote_alt_urls = await asyncio.to_thread(
+            _normalize_optional_urls,
+            [*(result.get("addresses") or []), result.get("address")],
+            address,
+        )
         remote_records_key = str(result["records_key"])
-        restore_peer_records(str(result["device_id"]), remote_records_key)
+        restore_peer_records(remote_device_id, remote_records_key)
         peer = local_state.upsert_peer(
-            device_id=str(result["device_id"]),
+            device_id=remote_device_id,
             name=str(result.get("machine_name") or "H3 Studio"),
-            base_url=remote_address,
+            base_url=address,
             access_token=str(result["access_token"]),
             inbound_token=callback_token,
             records_key=remote_records_key,
+            peer_kind="studio",
+            alternate_urls=remote_alt_urls,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=502, detail="远端设备返回的互联信息无效") from exc
@@ -1577,29 +2119,58 @@ async def connect_peer(payload: PeerConnectRequest):
 
 
 @app.post("/api/v1/peering/pair")
-async def pair_peer(payload: PeerPairRequest):
+async def pair_peer(payload: PeerPairRequest, request: Request = None):
+    client_ip = (request.client.host if request and request.client else "") or "local"
     if not local_state.sharing_enabled:
         raise HTTPException(status_code=403, detail="远端设备未开启互联功能")
+    if not pairing_limiter.check_allowed(client_ip):
+        raise HTTPException(status_code=429, detail="配对尝试过于频繁，请稍后再试")
     if not local_state.verify_pairing_code(payload.code):
+        pairing_limiter.record_failure(client_ip)
         raise HTTPException(status_code=401, detail="本机互联密钥已失效")
+    if payload.device_id == local_state.device_id:
+        raise HTTPException(status_code=422, detail="不能与本机自身进行互联配对")
     try:
-        address = normalize_peer_url(payload.address)
+        address = await asyncio.to_thread(normalize_peer_url, payload.address)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not pairing_limiter.try_consume_code(payload.code):
+        raise HTTPException(status_code=401, detail="本机互联密钥已失效")
+    pairing_limiter.clear_failures(client_ip)
+
+    parsed_callback = urlparse(address)
+    callback_port = parsed_callback.port or (443 if parsed_callback.scheme == "https" else 80)
+    candidate_raw = list(payload.addresses or [])
+    if is_usable_advertised_ipv4(client_ip):
+        observed_url = f"{parsed_callback.scheme}://{client_ip}:{callback_port}"
+        # Prefer observed socket IP (e.g. Tailscale 100.x.y.z) if initiator advertised a different subnet IP
+        if observed_url != address:
+            candidate_raw.insert(0, address)
+            address = observed_url
+
+    alt_urls = await asyncio.to_thread(_normalize_optional_urls, candidate_raw, address)
     access_token = secrets.token_urlsafe(32)
     restore_peer_records(payload.device_id, payload.records_key)
-    local_state.upsert_peer(
-        device_id=payload.device_id,
-        name=payload.device_name,
-        base_url=address,
-        access_token=payload.callback_token,
-        inbound_token=access_token,
-        records_key=payload.records_key,
-    )
+    try:
+        local_state.upsert_peer(
+            device_id=payload.device_id,
+            name=payload.device_name,
+            base_url=address,
+            access_token=payload.callback_token,
+            inbound_token=access_token,
+            records_key=payload.records_key,
+            peer_kind="studio",
+            alternate_urls=alt_urls,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    local_endpoints = await asyncio.to_thread(discover_network_endpoints, settings.port)
+    reply_address = await asyncio.to_thread(routable_local_url_for_peer, address, settings.port)
     return {
         "device_id": local_state.device_id,
         "machine_name": local_state.machine_name,
-        "address": local_peer_addresses(settings.port)[0],
+        "address": reply_address,
+        "addresses": local_endpoints["addresses"],
         "access_token": access_token,
         "records_key": local_state.get_setting("remote_records_key"),
     }
@@ -1611,16 +2182,20 @@ async def revoke_peer(device_id: str):
     if not peer:
         raise HTTPException(status_code=404, detail="互联设备不存在")
     remote_revoked = False
-    try:
-        timeout = httpx.Timeout(10, connect=4)
-        async with httpx.AsyncClient(base_url=peer["base_url"], timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                "/api/v1/peering/revoke",
-                headers={"Authorization": f"Bearer {peer['access_token']}"},
-            )
-            remote_revoked = response.is_success
-    except httpx.HTTPError:
-        remote_revoked = False
+    if peer.get("peer_kind", "studio") == "studio" and peer.get("base_url"):
+        for candidate_url in _peer_candidate_urls(peer):
+            try:
+                timeout = httpx.Timeout(10, connect=4)
+                async with httpx.AsyncClient(base_url=candidate_url, timeout=timeout, trust_env=False) as client:
+                    response = await client.post(
+                        "/api/v1/peering/revoke",
+                        headers={"Authorization": f"Bearer {peer['access_token']}"},
+                    )
+                    remote_revoked = response.is_success
+                    if remote_revoked:
+                        break
+            except httpx.HTTPError:
+                remote_revoked = False
     await protect_peer_state(device_id)
     local_state.delete_peer(device_id)
     return {"revoked": True, "remote_revoked": remote_revoked, "status": peer_status_payload()}
@@ -1649,11 +2224,11 @@ def public_local_job(item: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def normalize_folder_id(folder_id: str | None) -> str | None:
+def normalize_folder_id(folder_id: str | None, owner_user_id: str = "") -> str | None:
     value = str(folder_id or "").strip()
     if not value or value == UNFILED_FOLDER_ID:
         return None
-    if not local_state.asset_folder(value):
+    if not local_state.asset_folder(value, owner_user_id=owner_user_id):
         raise HTTPException(status_code=404, detail="素材文件夹不存在")
     return value
 
@@ -1670,12 +2245,12 @@ def local_job_is_owned(job: dict[str, Any]) -> bool:
     return owner_device_id == local_state.device_id
 
 
-def local_folder_is_owned(folder_id: str) -> bool:
-    return bool(local_state.asset_folder(folder_id))
+def local_folder_is_owned(folder_id: str, owner_user_id: str = "") -> bool:
+    return bool(local_state.asset_folder(folder_id, owner_user_id=owner_user_id))
 
 
 def job_folder_name(folder_id: str | None) -> str:
-    return str(local_state.asset_folder(folder_id or "").get("name") or "") if folder_id else ""
+    return str((local_state.asset_folder(folder_id or "") or {}).get("name") or "") if folder_id else ""
 
 
 def prepare_job_output_name(job: dict[str, Any]) -> dict[str, Any]:
@@ -1716,7 +2291,7 @@ def rename_job_output(job: dict[str, Any], name: str) -> dict[str, Any]:
     )
 
 
-def folder_filter_value(folder_id: str | None) -> str | None:
+def folder_filter_value(folder_id: str | None, owner_user_id: str = "") -> str | None:
     value = str(folder_id or "").strip()
     if not value or value == "all":
         return None
@@ -1724,22 +2299,27 @@ def folder_filter_value(folder_id: str | None) -> str | None:
         return UNFILED_FOLDER_ID
     if value == ROOT_FOLDER_ID:
         return ROOT_FOLDER_ID
-    return normalize_folder_id(value)
+    if value == PEER_LIBRARY_FOLDER_ID:
+        return PEER_LIBRARY_FOLDER_ID
+    return normalize_folder_id(value, owner_user_id=owner_user_id)
 
 
 def public_remote_job(item: dict[str, Any]) -> dict[str, Any]:
     item.pop("folder_id", None)
+    item.pop("result_path", None)
+    item.pop("input_paths", None)
     item.pop("preview_path", None)
     item.pop("preview_url", None)
     return item
 
 
 @app.get("/api/v1/asset-folders", dependencies=[Depends(authorize)])
-async def list_asset_folders():
-    counts = store.folder_counts()
+async def list_asset_folders(request: Request = None):
+    owner_id = resolve_owner_user_id(request)
+    counts = store.folder_counts(owner_user_id=owner_id)
     folders = [
         {**folder, "count": counts.get(str(folder["id"]), 0)}
-        for folder in local_state.asset_folders()
+        for folder in local_state.asset_folders(owner_user_id=owner_id)
     ]
     return {
         "data": folders,
@@ -1749,17 +2329,19 @@ async def list_asset_folders():
 
 
 @app.post("/api/v1/asset-folders", status_code=201, dependencies=[Depends(authorize)])
-async def create_asset_folder(payload: AssetFolderCreate):
+async def create_asset_folder(payload: AssetFolderCreate, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     try:
-        return local_state.create_asset_folder(payload.name)
+        return local_state.create_asset_folder(payload.name, owner_user_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.patch("/api/v1/asset-folders/{folder_id}", dependencies=[Depends(authorize)])
-async def rename_asset_folder(folder_id: str, payload: AssetFolderUpdate):
+async def rename_asset_folder(folder_id: str, payload: AssetFolderUpdate, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     try:
-        return local_state.rename_asset_folder(folder_id, payload.name)
+        return local_state.rename_asset_folder(folder_id, payload.name, owner_user_id=owner_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="素材文件夹不存在") from exc
     except ValueError as exc:
@@ -1767,14 +2349,20 @@ async def rename_asset_folder(folder_id: str, payload: AssetFolderUpdate):
 
 
 @app.post("/api/v1/asset-folders/move", dependencies=[Depends(authorize)])
-async def move_asset_folder_items(payload: AssetFolderMove):
-    folder_id = normalize_folder_id(payload.folder_id)
+async def move_asset_folder_items(payload: AssetFolderMove, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
+    folder_id = normalize_folder_id(payload.folder_id, owner_user_id=owner_id)
     jobs: list[dict[str, Any]] = []
     for job_id in payload.job_ids:
         if job_id.startswith("peer::"):
             raise HTTPException(status_code=403, detail="远端素材保持只读")
         job = store.get(job_id)
-        if not job or job.get("request", {}).get("incognito") or job.get("request", {}).get("remote_proxy"):
+        if (
+            not job
+            or not job_belongs_to_owner(job, owner_id)
+            or job.get("request", {}).get("incognito")
+            or job.get("request", {}).get("remote_proxy")
+        ):
             raise HTTPException(status_code=404, detail="本机素材不存在")
         jobs.append(job)
     for job in jobs:
@@ -1783,10 +2371,11 @@ async def move_asset_folder_items(payload: AssetFolderMove):
 
 
 @app.delete("/api/v1/asset-folders/{folder_id}", dependencies=[Depends(authorize)])
-async def delete_asset_folder(folder_id: str):
-    if not local_folder_is_owned(folder_id):
+async def delete_asset_folder(folder_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
+    if not local_folder_is_owned(folder_id, owner_user_id=owner_id):
         raise HTTPException(status_code=404, detail="素材文件夹不存在")
-    jobs = store.jobs_in_folder(folder_id)
+    jobs = store.jobs_in_folder(folder_id, owner_user_id=owner_id)
     if any(not local_job_is_owned(job) for job in jobs):
         raise HTTPException(status_code=403, detail="文件夹包含非本机创建的素材，无法删除")
     active = [job["id"] for job in jobs if job.get("status") not in TERMINAL_STATES]
@@ -1796,8 +2385,8 @@ async def delete_asset_folder(folder_id: str):
             detail="文件夹包含进行中任务，请先取消或等待任务结束",
         )
     for job in jobs:
-        await delete_generation(job["id"])
-    local_state.delete_asset_folder(folder_id)
+        await delete_generation(job["id"], request=request)
+    local_state.delete_asset_folder(folder_id, owner_user_id=owner_id)
     return {"id": folder_id, "status": "deleted", "deleted_jobs": [job["id"] for job in jobs]}
 
 
@@ -1894,6 +2483,14 @@ def resolve_remote_node(peer_device_id: str, opaque_id: str) -> str | None:
     return None
 
 
+def _job_shareable_to_peer(job: dict[str, Any], peer_device_id: str = "") -> bool:
+    if not job or job.get("request", {}).get("incognito"):
+        return False
+    if peer_device_id and job.get("request", {}).get("proxy_source_device_id") == peer_device_id:
+        return True
+    return str(job.get("owner_user_id") or "") == ""
+
+
 @app.get("/api/v1/peering/export/assets")
 async def export_peer_assets(
     request: Request,
@@ -1903,7 +2500,7 @@ async def export_peer_assets(
 ):
     authenticate_peer_request(request)
     items, total, revision = store.list_with_revision(
-        page, page_size, status="completed", query=query, scope="normal"
+        page, page_size, status="completed", query=query, scope="normal", owner_user_id=""
     )
     items = [public_remote_job(item) for item in items]
     return {"data": items, "page": page, "page_size": page_size, "total": total, "pages": max(1, math.ceil(total / page_size)), "store_revision": revision}
@@ -1919,7 +2516,7 @@ async def export_peer_generations(
 ):
     authenticate_peer_request(request)
     items, total, revision = store.list_with_revision(
-        page, page_size, status=status_filter, query=query, scope="normal"
+        page, page_size, status=status_filter, query=query, scope="normal", owner_user_id=""
     )
     items = [public_remote_job(item) for item in items]
     return {
@@ -1936,7 +2533,7 @@ async def export_peer_generations(
 async def export_peer_generation(request: Request, job_id: str):
     peer = authenticate_peer_request(request)
     job = store.get(job_id)
-    if not job or job.get("request", {}).get("incognito"):
+    if not job or not _job_shareable_to_peer(job, str(peer["device_id"])):
         raise HTTPException(status_code=404, detail="共享任务不存在")
     local_state.mark_seen(peer["device_id"])
     return public_peer_asset(public_remote_job(store.public(job_id) or {}), local_state.machine_name, local_state.device_id)
@@ -1956,14 +2553,14 @@ async def export_peer_nodes(request: Request):
 @app.get("/api/v1/peering/export/logs")
 async def export_peer_logs(request: Request, limit: Annotated[int, Query(ge=1, le=500)] = 100):
     peer = authenticate_peer_request(request)
-    logs = store.logs(limit)
+    logs = store.logs(limit, owner_user_id="")
     for item in logs:
         item["owner_name"] = local_state.machine_name
         item["owner_device_id"] = local_state.device_id
         item["remote"] = False
     local_owner = {"device_id": local_state.device_id, "name": local_state.machine_name}
     queue = []
-    for item in manager.queue_snapshot():
+    for item in manager.queue_snapshot(owner_user_id=""):
         assigned = item.get("assigned_node") or {}
         item["assigned_node"] = {
             "name": str(assigned.get("name") or "推理节点"),
@@ -1990,6 +2587,7 @@ async def export_peer_events(
     since: Annotated[int, Query(ge=0)] = 0,
 ):
     authenticate_peer_request(request)
+    submitted_token = peer_bearer_token(request)
     store_cursor = event_store_cursor(request.headers.get("last-event-id", ""), since)
 
     async def events() -> AsyncIterator[str]:
@@ -1998,7 +2596,9 @@ async def export_peer_events(
         idle_ticks = 0
         yield "retry: 3000\n\n"
         while not await request.is_disconnected():
-            payload = local_event_snapshot(store_cursor)
+            if not local_state.sharing_enabled or not local_state.authenticate_peer(submitted_token):
+                return
+            payload = local_event_snapshot(store_cursor, owner_user_id="")
             payload["nodes"] = exported_proxy_nodes()
             revision = str(payload["revision"])
             if revision != last_revision:
@@ -2073,7 +2673,7 @@ async def proxy_generation_from_peer(request: Request):
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     data["comfy_node"] = target_node
     data["proxy_source_device_id"] = peer["device_id"]
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = {"x-h3-internal-proxy-secret": _INTERNAL_PROXY_SECRET}
     if settings.api_key:
         headers["authorization"] = f"Bearer {settings.api_key}"
     if request.headers.get("x-h3-incognito-code"):
@@ -2121,30 +2721,113 @@ async def delete_proxy_generation_from_peer(request: Request, job_id: str):
 async def export_peer_asset(request: Request, job_id: str):
     peer = authenticate_peer_request(request)
     job = store.get(job_id)
-    if not job or job.get("status") != "completed" or job.get("request", {}).get("incognito"):
+    if not job or job.get("status") != "completed" or not _job_shareable_to_peer(job, str(peer["device_id"])):
         raise HTTPException(status_code=404, detail="共享素材不存在")
     local_state.mark_seen(peer["device_id"])
-    return public_peer_asset(store.public(job_id) or {}, local_state.machine_name, local_state.device_id)
+    return public_peer_asset(public_remote_job(store.public(job_id) or {}), local_state.machine_name, local_state.device_id)
+
+
+def _range_file_response(
+    request: Request | None,
+    path: Path,
+    *,
+    media_type: str,
+    filename: str,
+):
+    range_header = (request.headers.get("range") if request else None) or ""
+    if not range_header.startswith("bytes="):
+        return FileResponse(
+            path,
+            media_type=media_type,
+            filename=filename,
+            headers={"Accept-Ranges": "bytes"},
+        )
+    file_size = path.stat().st_size
+    spec = range_header[len("bytes=") :].split(",", 1)[0].strip()
+    if "-" not in spec or file_size <= 0:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            suffix_len = int(end_s)
+            if suffix_len <= 0:
+                raise ValueError
+            start = max(0, file_size - suffix_len)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+            end = min(end, file_size - 1)
+    except ValueError:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+    if start < 0 or start >= file_size or start > end:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+
+    length = end - start + 1
+
+    def _iter_slice():
+        remaining = length
+        with path.open("rb") as handle:
+            handle.seek(start)
+            while remaining > 0:
+                chunk = handle.read(min(262144, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    return StreamingResponse(
+        _iter_slice(),
+        status_code=206,
+        media_type=media_type,
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Content-Length": str(length),
+        },
+    )
 
 
 @app.get("/api/v1/peering/export/assets/{job_id}/result")
 async def export_peer_asset_result(request: Request, job_id: str):
-    authenticate_peer_request(request)
+    peer = authenticate_peer_request(request)
     job = store.get(job_id)
-    if not job or job.get("status") != "completed" or job.get("request", {}).get("incognito"):
+    if not job or job.get("status") != "completed" or not _job_shareable_to_peer(job, str(peer["device_id"])):
         raise HTTPException(status_code=404, detail="共享素材不存在")
     path = Path(job.get("result_path") or "")
     if not path.is_file():
         raise HTTPException(status_code=410, detail="共享产物已不存在")
     media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media_type, filename=path.name)
+    return _range_file_response(request, path, media_type=media_type, filename=path.name)
+
+
+@app.get("/api/v1/peering/export/assets/{job_id}/preview")
+async def export_peer_asset_preview(request: Request, job_id: str):
+    peer = authenticate_peer_request(request)
+    job = store.get(job_id)
+    if not job or job.get("status") != "completed" or not _job_shareable_to_peer(job, str(peer["device_id"])):
+        raise HTTPException(status_code=404, detail="共享素材不存在")
+    preview = Path(str(job.get("preview_path") or ""))
+    result = Path(str(job.get("result_path") or ""))
+    if not preview.is_file() and result.is_file():
+        preview = create_video_preview(result) or Path("")
+        if preview.is_file():
+            store.update(job_id, preview_path=str(preview), preview_url=f"/api/v1/generations/{job_id}/preview")
+    if not preview.is_file():
+        raise HTTPException(status_code=410, detail="视频封面不存在")
+    return FileResponse(
+        preview,
+        media_type="image/jpeg",
+        filename=preview.name,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @app.get("/api/v1/peering/export/assets/{job_id}/references/{index}")
 async def export_peer_asset_reference(request: Request, job_id: str, index: int):
-    authenticate_peer_request(request)
+    peer = authenticate_peer_request(request)
     job = store.get(job_id)
-    if not job or job.get("request", {}).get("incognito"):
+    if not job or not _job_shareable_to_peer(job, str(peer["device_id"])):
         raise HTTPException(status_code=404, detail="共享素材不存在")
     input_paths = job.get("input_paths", [])
     references = job.get("request", {}).get("references", [])
@@ -2172,6 +2855,8 @@ def decorate_remote_asset(item: dict[str, Any], peer: dict[str, Any]) -> dict[st
     item["owner_device_id"] = peer_id
     item["detail_url"] = f"/api/v1/peering/library/{peer_id}/assets/{source_job_id}"
     item["result_url"] = f"/api/v1/peering/library/{peer_id}/assets/{source_job_id}/result"
+    if item.get("status") == "completed" and str(item.get("request", {}).get("media_type") or "video") == "video":
+        item["preview_url"] = f"/api/v1/peering/library/{peer_id}/assets/{source_job_id}/preview"
     for index, reference in enumerate(item.get("request", {}).get("references", [])):
         reference["url"] = (
             f"/api/v1/peering/library/{peer_id}/assets/{source_job_id}/references/{index}"
@@ -2179,25 +2864,60 @@ def decorate_remote_asset(item: dict[str, Any], peer: dict[str, Any]) -> dict[st
     return item
 
 
-async def proxy_peer_response(peer: dict[str, Any], path: str):
-    client = httpx.AsyncClient(
-        base_url=peer["base_url"],
-        headers={"Authorization": f"Bearer {peer['access_token']}"},
-        timeout=httpx.Timeout(60, connect=10),
-        trust_env=False,
-    )
-    try:
-        response = await client.send(client.build_request("GET", path), stream=True)
-        if response.status_code >= 400:
-            detail = (await response.aread()).decode("utf-8", errors="replace")[:500]
-            await response.aclose()
-            await client.aclose()
-            raise HTTPException(status_code=response.status_code, detail=detail or "远端素材不可用")
-    except HTTPException:
-        raise
-    except httpx.HTTPError as exc:
-        await client.aclose()
-        raise HTTPException(status_code=502, detail=f"无法读取远端素材：{exc}") from exc
+def _peer_candidate_urls(peer: dict[str, Any]) -> list[str]:
+    urls: list[str] = []
+    primary = str(peer.get("base_url") or "").strip()
+    if primary:
+        urls.append(primary)
+    for alt in peer.get("alternate_urls") or []:
+        if isinstance(alt, str) and alt.strip() and alt.strip() not in urls:
+            urls.append(alt.strip())
+    return urls
+
+
+async def proxy_peer_response(peer: dict[str, Any], path: str, request: Request | None = None):
+    req_headers: dict[str, str] = {"Authorization": f"Bearer {peer['access_token']}"}
+    if request is not None:
+        for hdr in ("range", "if-range"):
+            val = request.headers.get(hdr)
+            if val:
+                req_headers[hdr] = val
+
+    candidates = _peer_candidate_urls(peer)
+    if not candidates:
+        raise HTTPException(status_code=502, detail="远端设备地址不可用")
+
+    last_exc: Exception | None = None
+    client: httpx.AsyncClient | None = None
+    response: httpx.Response | None = None
+    for base_url in candidates:
+        candidate_client = httpx.AsyncClient(
+            base_url=base_url,
+            headers=req_headers,
+            timeout=httpx.Timeout(60, connect=6),
+            trust_env=False,
+        )
+        try:
+            candidate_resp = await candidate_client.send(
+                candidate_client.build_request("GET", path), stream=True
+            )
+            if candidate_resp.status_code >= 400:
+                detail = (await candidate_resp.aread()).decode("utf-8", errors="replace")[:500]
+                await candidate_resp.aclose()
+                await candidate_client.aclose()
+                raise HTTPException(status_code=candidate_resp.status_code, detail=detail or "远端素材不可用")
+            client = candidate_client
+            response = candidate_resp
+            break
+        except HTTPException:
+            raise
+        except httpx.HTTPError as exc:
+            last_exc = exc
+            await candidate_client.aclose()
+            continue
+
+    if client is None or response is None:
+        raise HTTPException(status_code=502, detail=f"无法读取远端素材：{last_exc}") from last_exc
 
     async def stream():
         try:
@@ -2208,10 +2928,22 @@ async def proxy_peer_response(peer: dict[str, Any], path: str):
             await client.aclose()
 
     headers = {}
-    for key in ("content-disposition", "content-length"):
+    for key in (
+        "content-disposition",
+        "content-length",
+        "content-range",
+        "accept-ranges",
+        "cache-control",
+        "etag",
+    ):
         if response.headers.get(key):
             headers[key] = response.headers[key]
-    return StreamingResponse(stream(), media_type=response.headers.get("content-type"), headers=headers)
+    return StreamingResponse(
+        stream(),
+        status_code=response.status_code,
+        media_type=response.headers.get("content-type"),
+        headers=headers,
+    )
 
 
 @app.get("/api/v1/peering/library", dependencies=[Depends(authorize)])
@@ -2221,40 +2953,44 @@ async def list_shared_library(
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     query: Annotated[str | None, Query(max_length=200)] = None,
     folder_id: Annotated[str | None, Query(max_length=100)] = None,
+    request: Request = None,
 ):
-    resolved_folder_id = folder_filter_value(folder_id)
-    local_folder_id = UNFILED_FOLDER_ID if resolved_folder_id == ROOT_FOLDER_ID else resolved_folder_id
-    local_items, local_total, local_revision = store.list_with_revision(
-        page,
-        page_size,
-        status=status_filter,
-        query=query,
-        scope="normal",
-        folder_id=local_folder_id,
-    )
-    for item in local_items:
-        public_local_job(item)
+    owner_id = resolve_owner_user_id(request)
+    resolved_folder_id = folder_filter_value(folder_id, owner_user_id=owner_id)
+    local_items: list[dict[str, Any]] = []
+    local_total = 0
+    local_revision = store.revision
+    if resolved_folder_id != PEER_LIBRARY_FOLDER_ID:
+        local_folder_id = UNFILED_FOLDER_ID if resolved_folder_id == ROOT_FOLDER_ID else resolved_folder_id
+        local_items, local_total, local_revision = store.list_with_revision(
+            page,
+            page_size,
+            status=status_filter,
+            query=query,
+            scope="normal",
+            folder_id=local_folder_id,
+            owner_user_id=owner_id,
+        )
+        for item in local_items:
+            public_local_job(item)
 
     remote_items: list[dict[str, Any]] = []
     remote_total = 0
     remote_pages = 1
     peer_errors: list[dict[str, str]] = []
-    if resolved_folder_id is None and local_state.sharing_enabled and status_filter in {None, "", "completed"}:
-        for peer in local_state.peers(include_secrets=True):
+    if (
+        owner_id == ""
+        and resolved_folder_id in {None, PEER_LIBRARY_FOLDER_ID}
+        and local_state.sharing_enabled
+        and status_filter in {None, "", "completed"}
+    ):
+        for peer in local_state.peers(include_secrets=True, studio_only=True):
             try:
-                timeout = httpx.Timeout(20, connect=5)
-                async with httpx.AsyncClient(
-                    base_url=peer["base_url"],
-                    headers={"Authorization": f"Bearer {peer['access_token']}"},
-                    timeout=timeout,
-                    trust_env=False,
-                ) as client:
-                    response = await client.get(
-                        "/api/v1/peering/export/assets",
-                        params={"page": page, "page_size": page_size, "query": query or ""},
-                    )
-                    response.raise_for_status()
-                    payload = response.json()
+                payload = await peer_json(
+                    peer,
+                    "/api/v1/peering/export/assets",
+                    {"page": page, "page_size": page_size, "query": query or ""},
+                )
                 local_proxy_jobs, local_execution_ids = peer_proxy_relationships(
                     peer["device_id"]
                 )
@@ -2295,19 +3031,33 @@ async def list_shared_library(
 
 
 async def peer_json(peer: dict[str, Any], path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    candidates = _peer_candidate_urls(peer)
+    if not candidates:
+        raise ValueError("远端设备地址不可用")
     timeout = httpx.Timeout(20, connect=5)
-    async with httpx.AsyncClient(
-        base_url=peer["base_url"],
-        headers={"Authorization": f"Bearer {peer['access_token']}"},
-        timeout=timeout,
-        trust_env=False,
-    ) as client:
-        response = await client.get(path, params=params or {})
-        response.raise_for_status()
-        payload = response.json()
-    if not isinstance(payload, dict):
-        raise ValueError("远端返回数据格式无效")
-    return payload
+    last_exc: Exception | None = None
+    for base_url in candidates:
+        try:
+            async with httpx.AsyncClient(
+                base_url=base_url,
+                headers={"Authorization": f"Bearer {peer['access_token']}"},
+                timeout=timeout,
+                trust_env=False,
+            ) as client:
+                response = await client.get(path, params=params or {})
+                response.raise_for_status()
+                payload = response.json()
+            if not isinstance(payload, dict):
+                raise ValueError("远端返回数据格式无效")
+            return payload
+        except httpx.HTTPStatusError:
+            raise
+        except (httpx.HTTPError, ValueError) as exc:
+            last_exc = exc
+            continue
+    if last_exc:
+        raise last_exc
+    raise ValueError("无法连接远端设备")
 
 
 def event_store_cursor(last_event_id: str, since: int) -> int:
@@ -2317,8 +3067,8 @@ def event_store_cursor(last_event_id: str, since: int) -> int:
         return since
 
 
-def local_event_snapshot(store_cursor: int) -> dict[str, Any]:
-    delta = store.changes_since(store_cursor)
+def local_event_snapshot(store_cursor: int, *, owner_user_id: str | None = None) -> dict[str, Any]:
+    delta = store.changes_since(store_cursor, owner_user_id=owner_user_id)
     for job in delta["jobs"]:
         position = manager.queue_position(job["id"])
         if position is not None and job["status"] == "queued":
@@ -2329,8 +3079,8 @@ def local_event_snapshot(store_cursor: int) -> dict[str, Any]:
         "jobs": delta["jobs"],
         "deleted_job_ids": delta["deleted_job_ids"],
         "reset_required": delta["reset_required"],
-        "logs": store.logs(100),
-        "queue": manager.queue_snapshot(),
+        "logs": store.logs(100, owner_user_id=owner_user_id),
+        "queue": manager.queue_snapshot(owner_user_id=owner_user_id),
         "nodes": manager.nodes_public(),
     }
 
@@ -2395,14 +3145,19 @@ async def relay_peer_events(
     stop_event: asyncio.Event,
 ) -> None:
     last_event_id = ""
+    candidates = _peer_candidate_urls(peer)
+    url_index = 0
     while not stop_event.is_set():
+        if not candidates:
+            return
+        base_url = candidates[url_index % len(candidates)]
         headers = {"Authorization": f"Bearer {peer['access_token']}"}
         if last_event_id:
             headers["Last-Event-ID"] = last_event_id
         try:
             timeout = httpx.Timeout(connect=5, read=None, write=10, pool=5)
             async with httpx.AsyncClient(
-                base_url=peer["base_url"],
+                base_url=base_url,
                 headers=headers,
                 timeout=timeout,
                 trust_env=False,
@@ -2434,6 +3189,7 @@ async def relay_peer_events(
                         elif line.startswith("data:"):
                             data_lines.append(line[5:].lstrip())
         except (httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError):
+            url_index += 1
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=3)
             except TimeoutError:
@@ -2462,7 +3218,7 @@ async def list_shared_nodes():
     remote_nodes: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     if local_state.sharing_enabled:
-        for peer in local_state.peers(include_secrets=True):
+        for peer in local_state.peers(include_secrets=True, studio_only=True):
             try:
                 payload = await peer_json(peer, "/api/v1/peering/export/nodes")
                 remote_nodes.extend(public_remote_node(node, peer) for node in payload.get("data", []))
@@ -2478,7 +3234,9 @@ async def list_shared_conversations(
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     query: Annotated[str | None, Query(max_length=200)] = None,
     device_ids: Annotated[str | None, Query(max_length=2000)] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     requested_devices = {value.strip() for value in (device_ids or "").split(",") if value.strip()}
     local_id = local_state.device_id
     include_local = not requested_devices or local_id in requested_devices
@@ -2487,7 +3245,7 @@ async def list_shared_conversations(
     local_revision = store.revision
     if include_local:
         local_items, local_total, local_revision = store.list_with_revision(
-            1, 100, status=status_filter, query=query, scope="normal"
+            1, 100, status=status_filter, query=query, scope="normal", owner_user_id=owner_id
         )
         for item in local_items:
             public_local_job(item)
@@ -2495,7 +3253,11 @@ async def list_shared_conversations(
     remote_items: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     remote_revisions: list[str] = []
-    peers = local_state.peers(include_secrets=True)
+    peers = (
+        local_state.peers(include_secrets=True, studio_only=True)
+        if (local_state.sharing_enabled and owner_id == "")
+        else []
+    )
     for peer in peers:
         if requested_devices and peer["device_id"] not in requested_devices:
             continue
@@ -2548,16 +3310,20 @@ async def list_shared_conversations(
 
 
 @app.get("/api/v1/peering/runtime", dependencies=[Depends(authorize)])
-async def shared_runtime(limit: Annotated[int, Query(ge=1, le=500)] = 100):
-    local_logs = store.logs(limit)
+async def shared_runtime(
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    request: Request = None,
+):
+    owner_id = resolve_owner_user_id(request)
+    local_logs = store.logs(limit, owner_user_id=owner_id)
     for item in local_logs:
         item.update({"owner_name": local_state.machine_name, "owner_device_id": local_state.device_id, "remote": False})
     nodes_payload = await list_shared_nodes()
     logs = list(local_logs)
     errors = list(nodes_payload.get("peer_errors", []))
     conversation_revisions = [f"{local_state.device_id}:{store.revision}"]
-    if local_state.sharing_enabled:
-        for peer in local_state.peers(include_secrets=True):
+    if local_state.sharing_enabled and owner_id == "":
+        for peer in local_state.peers(include_secrets=True, studio_only=True):
             try:
                 payload = await peer_json(peer, "/api/v1/peering/export/logs", {"limit": limit})
                 for item in payload.get("data", []):
@@ -2571,7 +3337,7 @@ async def shared_runtime(limit: Annotated[int, Query(ge=1, le=500)] = 100):
     logs.sort(key=lambda item: item.get("timestamp") or "", reverse=True)
     return {
         "logs": logs[:limit],
-        "queue": manager.queue_snapshot(),
+        "queue": manager.queue_snapshot(owner_user_id=owner_id),
         "nodes": nodes_payload.get("data", []),
         "peer_errors": errors,
         "revision": f"{store.revision}:{manager.revision}",
@@ -2579,22 +3345,23 @@ async def shared_runtime(limit: Annotated[int, Query(ge=1, le=500)] = 100):
     }
 
 
-@app.get("/api/v1/peering/library/{peer_id}/assets/{job_id}", dependencies=[Depends(authorize)])
-async def get_shared_asset(peer_id: str, job_id: str):
+def _require_active_peer_for_library(peer_id: str, owner_user_id: str) -> dict[str, Any]:
+    if not local_state.sharing_enabled:
+        raise HTTPException(status_code=403, detail="本机互联功能未开启")
+    if owner_user_id != "":
+        raise HTTPException(status_code=404, detail="远端素材不存在")
     peer = local_state.peer(peer_id, include_secrets=True)
-    if not peer:
+    if not peer or peer.get("peer_kind", "studio") != "studio":
         raise HTTPException(status_code=404, detail="互联设备不存在")
+    return peer
+
+
+@app.get("/api/v1/peering/library/{peer_id}/assets/{job_id}", dependencies=[Depends(authorize)])
+async def get_shared_asset(peer_id: str, job_id: str, request: Request = None):
+    peer = _require_active_peer_for_library(peer_id, resolve_owner_user_id(request))
     try:
-        timeout = httpx.Timeout(20, connect=5)
-        async with httpx.AsyncClient(
-            base_url=peer["base_url"],
-            headers={"Authorization": f"Bearer {peer['access_token']}"},
-            timeout=timeout,
-            trust_env=False,
-        ) as client:
-            response = await client.get(f"/api/v1/peering/export/assets/{job_id}")
-            response.raise_for_status()
-            return decorate_remote_asset(response.json(), peer)
+        payload = await peer_json(peer, f"/api/v1/peering/export/assets/{job_id}")
+        return decorate_remote_asset(payload, peer)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="远端素材不存在") from exc
     except (httpx.HTTPError, ValueError) as exc:
@@ -2602,19 +3369,21 @@ async def get_shared_asset(peer_id: str, job_id: str):
 
 
 @app.get("/api/v1/peering/library/{peer_id}/assets/{job_id}/result", dependencies=[Depends(authorize)])
-async def get_shared_asset_result(peer_id: str, job_id: str):
-    peer = local_state.peer(peer_id, include_secrets=True)
-    if not peer:
-        raise HTTPException(status_code=404, detail="互联设备不存在")
-    return await proxy_peer_response(peer, f"/api/v1/peering/export/assets/{job_id}/result")
+async def get_shared_asset_result(peer_id: str, job_id: str, request: Request = None):
+    peer = _require_active_peer_for_library(peer_id, resolve_owner_user_id(request))
+    return await proxy_peer_response(peer, f"/api/v1/peering/export/assets/{job_id}/result", request=request)
+
+
+@app.get("/api/v1/peering/library/{peer_id}/assets/{job_id}/preview", dependencies=[Depends(authorize)])
+async def get_shared_asset_preview(peer_id: str, job_id: str, request: Request = None):
+    peer = _require_active_peer_for_library(peer_id, resolve_owner_user_id(request))
+    return await proxy_peer_response(peer, f"/api/v1/peering/export/assets/{job_id}/preview", request=request)
 
 
 @app.get("/api/v1/peering/library/{peer_id}/assets/{job_id}/references/{index}", dependencies=[Depends(authorize)])
-async def get_shared_asset_reference(peer_id: str, job_id: str, index: int):
-    peer = local_state.peer(peer_id, include_secrets=True)
-    if not peer:
-        raise HTTPException(status_code=404, detail="互联设备不存在")
-    return await proxy_peer_response(peer, f"/api/v1/peering/export/assets/{job_id}/references/{index}")
+async def get_shared_asset_reference(peer_id: str, job_id: str, index: int, request: Request = None):
+    peer = _require_active_peer_for_library(peer_id, resolve_owner_user_id(request))
+    return await proxy_peer_response(peer, f"/api/v1/peering/export/assets/{job_id}/references/{index}", request=request)
 
 
 @app.post("/api/v1/incognito/authorize", dependencies=[Depends(authorize)])
@@ -2636,8 +3405,10 @@ async def list_generations(
     include_incognito: Annotated[bool, Query()] = False,
     scope: Annotated[Literal["normal", "incognito", "all"] | None, Query()] = None,
     folder_id: Annotated[str | None, Query(max_length=100)] = None,
+    request: Request = None,
 ):
-    resolved_folder_id = folder_filter_value(folder_id) if scope != "incognito" else None
+    owner_id = resolve_owner_user_id(request)
+    resolved_folder_id = folder_filter_value(folder_id, owner_user_id=owner_id) if scope != "incognito" else None
     if scope == "incognito" and folder_id:
         raise HTTPException(status_code=422, detail="无痕任务不支持文件夹")
     items, total, snapshot_revision = store.list_with_revision(
@@ -2648,6 +3419,7 @@ async def list_generations(
         include_incognito=include_incognito,
         scope=scope,
         folder_id=resolved_folder_id,
+        owner_user_id=owner_id,
     )
     for item in items:
         position = manager.queue_position(item["id"])
@@ -2753,11 +3525,20 @@ async def create_generation(
     incognito: Annotated[bool, Form()] = False,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
     proxy_source_device_id: Annotated[str | None, Form()] = None,
+    request: Request = None,
 ):
+    current_user = resolve_request_user(request)
+    owner_id = str(current_user["id"]) if current_user else ""
+    owner_username = str(current_user["username"]) if current_user else ""
+    internal_proxy_secret = request.headers.get("x-h3-internal-proxy-secret", "") if request else ""
+    if proxy_source_device_id and not secrets.compare_digest(internal_proxy_secret, _INTERNAL_PROXY_SECRET):
+        proxy_source_device_id = None
     prompt = prompt.strip()
     selected_workflow = workflow_registry.get(workflow_id) if workflow_id else None
     if workflow_id and not selected_workflow:
         raise HTTPException(status_code=404, detail="工作流不存在")
+    if selected_workflow:
+        require_workflow_owner(selected_workflow, owner_id)
     if selected_workflow and selected_workflow.get("incognito_only") and (
         not incognito or not incognito_code_is_valid(incognito_code)
     ):
@@ -2821,11 +3602,20 @@ async def create_generation(
         model_variant = "fl2va-fp8"
         task_type = "generation"
     elif not selected_workflow:
-        selected_workflow = workflow_registry.preset_for(model_variant, execution_mode, task_type)
+        selected_workflow = workflow_registry.preset_for(model_variant, execution_mode, task_type, steps=steps)
         if selected_workflow:
             workflow_id = selected_workflow["id"]
+            workflow_snapshot = {
+                "id": selected_workflow["id"],
+                "name": selected_workflow["name"],
+                "source": "preset",
+                "incognito_only": bool(selected_workflow.get("incognito_only")),
+                "version": selected_workflow["version"],
+                "workflow_json": deepcopy(selected_workflow["workflow_json"]),
+                "media_type": selected_workflow["media_type"],
+            }
 
-    normalized_folder_id = normalize_folder_id(folder_id)
+    normalized_folder_id = normalize_folder_id(folder_id, owner_user_id=owner_id)
     if incognito and normalized_folder_id:
         raise HTTPException(status_code=422, detail="无痕任务不支持文件夹")
     if len(prompt) > 12000:
@@ -2835,6 +3625,10 @@ async def create_generation(
         raise HTTPException(status_code=403, detail="无痕模式授权已失效")
     remote_target = parse_remote_node_id(comfy_node)
     if remote_target:
+        if not local_state.sharing_enabled:
+            raise HTTPException(status_code=403, detail="本机互联功能未开启")
+        if incognito:
+            raise HTTPException(status_code=422, detail="无痕模式任务不支持提交到远程互联节点")
         if is_custom_workflow:
             raise HTTPException(status_code=422, detail="自定义 ComfyUI 工作流不能提交到互联代理节点")
         return await submit_proxy_generation(
@@ -2851,6 +3645,8 @@ async def create_generation(
             auto_upscale_scale=auto_upscale_scale,
             width=width,
             height=height,
+            ratio=ratio,
+            megapixels=megapixels,
             duration=duration,
             steps=steps,
             sa_tau=sa_tau,
@@ -2867,6 +3663,7 @@ async def create_generation(
             seed=seed,
             lyrics=lyrics,
             title=title,
+            workflow_id=workflow_id,
             comfy_node=comfy_node,
             runninghub_parameters=runninghub_parameters,
             incognito=incognito,
@@ -2875,6 +3672,8 @@ async def create_generation(
             proxy_node_id=remote_target[1],
             proxy_source_device_id=proxy_source_device_id,
             folder_id=normalized_folder_id,
+            owner_user_id=owner_id,
+            owner_username=owner_username,
         )
     if auto_upscale and comfy_node == "auto":
         comfy_candidate = next(
@@ -2916,7 +3715,7 @@ async def create_generation(
         "runninghub" if is_runninghub else "comfyui",
     )
     if not is_runninghub and not is_custom_workflow:
-        minimum_prompt_length = 0 if task_type == "upscale" else 2 if execution_mode == "music3" else 8
+        minimum_prompt_length = 0 if task_type == "upscale" else 8
         if len(prompt) < minimum_prompt_length:
             raise HTTPException(
                 status_code=422,
@@ -2924,9 +3723,6 @@ async def create_generation(
             )
         effective_execution_mode = "upscale" if task_type == "upscale" else execution_mode
         validate_execution_mode(effective_execution_mode, model_variant, incognito)
-        if execution_mode == "tts":
-            width = 32
-            height = 32
         validate_generation(width, height, duration, steps, effective_execution_mode)
         if execution_mode == "h3-sa":
             validate_sa_parameters(
@@ -3048,8 +3844,6 @@ async def create_generation(
         if isinstance(schema, dict)
         else selected_workflow["media_type"]
         if is_custom_workflow and selected_workflow
-        else "audio"
-        if execution_mode in {"music3", "tts"}
         else str(public_manifest[0]["type"])
         if task_type == "upscale"
         else "video"
@@ -3068,6 +3862,8 @@ async def create_generation(
         "id": job_id,
         "title": (title or (prompt.splitlines()[0] if prompt else workflow_name or upscale_title))[:120],
         "folder_id": normalized_folder_id,
+        "owner_user_id": owner_id,
+        "owner_username": owner_username,
         "status": "queued",
         "stage": "等待推理节点执行",
         "progress": 0,
@@ -3077,7 +3873,7 @@ async def create_generation(
         **({"workflow_snapshot": workflow_snapshot} if workflow_snapshot else {}),
         "request": {
             "prompt": prompt,
-            "lyrics": lyrics.strip() if execution_mode == "music3" or is_custom_workflow else "",
+            "lyrics": lyrics.strip() if is_custom_workflow else "",
             **({"workflow_id": workflow_id, "workflow_name": workflow_name} if workflow_id else {}),
             **({"workflow_node_ids": workflow_node_ids} if workflow_node_ids is not None else {}),
             "model_variant": model_variant,
@@ -3167,6 +3963,8 @@ async def submit_proxy_generation(
     auto_upscale_scale: int,
     width: int,
     height: int,
+    ratio: str,
+    megapixels: float,
     duration: float,
     steps: int,
     sa_tau: float,
@@ -3183,6 +3981,7 @@ async def submit_proxy_generation(
     seed: str | None,
     lyrics: str,
     title: str | None,
+    workflow_id: str | None,
     comfy_node: str,
     runninghub_parameters: str,
     incognito: bool,
@@ -3191,9 +3990,13 @@ async def submit_proxy_generation(
     proxy_node_id: str,
     proxy_source_device_id: str | None,
     folder_id: str | None,
+    owner_user_id: str = "",
+    owner_username: str = "",
 ) -> dict[str, Any]:
+    if not local_state.sharing_enabled:
+        raise HTTPException(status_code=403, detail="本机互联功能未开启")
     peer = local_state.peer(peer_device_id, include_secrets=True)
-    if not peer:
+    if not peer or peer.get("peer_kind", "studio") != "studio":
         raise HTTPException(status_code=404, detail="互联设备不存在")
     proxy_node_name = ""
     try:
@@ -3224,6 +4027,8 @@ async def submit_proxy_generation(
         "auto_upscale_scale": str(auto_upscale_scale),
         "width": str(width),
         "height": str(height),
+        "ratio": ratio,
+        "megapixels": str(megapixels),
         "duration": str(duration),
         "steps": str(steps),
         "sa_tau": str(sa_tau),
@@ -3240,6 +4045,7 @@ async def submit_proxy_generation(
         "seed": seed or "",
         "lyrics": lyrics,
         "title": title or "",
+        **({"workflow_id": workflow_id} if workflow_id else {}),
         "comfy_node": "auto",
         "runninghub_parameters": runninghub_parameters,
         "incognito": "true" if incognito else "false",
@@ -3247,48 +4053,64 @@ async def submit_proxy_generation(
         "proxy_records_key": local_state.get_setting("remote_records_key"),
     }
     files: list[tuple[str, tuple[str, bytes, str]]] = []
+    raw_uploads: list[tuple[str, bytes, str]] = []
     for upload in references:
         content = await upload.read()
-        files.append(
-            (
-                "references",
-                (
-                    upload.filename or "reference",
-                    content,
-                    upload.content_type or "application/octet-stream",
-                ),
-            )
-        )
+        fname = upload.filename or "reference"
+        ctype = upload.content_type or "application/octet-stream"
+        raw_uploads.append((fname, content, ctype))
+        files.append(("references", (fname, content, ctype)))
     headers = {
         "Authorization": f"Bearer {peer['access_token']}",
         "X-H3-Proxy-Node": proxy_node_id,
     }
     if incognito_code:
         headers["X-H3-Incognito-Code"] = incognito_code
-    try:
-        timeout = httpx.Timeout(60, connect=10)
-        async with httpx.AsyncClient(base_url=peer["base_url"], timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                "/api/v1/peering/proxy/generations",
-                data=data,
-                files=files,
-                headers=headers,
-            )
-            if response.status_code >= 400:
-                detail = response.text[:500]
-                try:
-                    detail = str(response.json().get("detail") or detail)
-                except ValueError:
-                    pass
-                raise HTTPException(status_code=response.status_code, detail=detail)
-            remote = response.json()
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail=f"远程代理提交失败：{exc}") from exc
+    remote = None
+    last_exc: Exception | None = None
+    for candidate_url in _peer_candidate_urls(peer):
+        try:
+            timeout = httpx.Timeout(60, connect=10)
+            async with httpx.AsyncClient(base_url=candidate_url, timeout=timeout, trust_env=False) as client:
+                response = await client.post(
+                    "/api/v1/peering/proxy/generations",
+                    data=data,
+                    files=files,
+                    headers=headers,
+                )
+                if response.status_code >= 400:
+                    detail = response.text[:500]
+                    try:
+                        detail = str(response.json().get("detail") or detail)
+                    except ValueError:
+                        pass
+                    raise HTTPException(status_code=response.status_code, detail=detail)
+                remote = response.json()
+                break
+        except HTTPException:
+            raise
+        except (httpx.HTTPError, ValueError) as exc:
+            last_exc = exc
+            continue
+    if remote is None:
+        raise HTTPException(status_code=502, detail=f"远程代理提交失败：{last_exc}") from last_exc
+
     local_id = f"proxy-{secrets.token_hex(8)}"
+    local_input_paths: list[str] = []
+    if raw_uploads:
+        local_upload_dir = settings.uploads_dir / local_id
+        local_upload_dir.mkdir(parents=True, exist_ok=True)
+        for idx, (fname, content, _ctype) in enumerate(raw_uploads, start=1):
+            suffix = Path(fname).suffix.lower()[:10]
+            dest = local_upload_dir / f"{idx:02d}_ref{suffix}"
+            dest.write_bytes(content)
+            local_input_paths.append(str(dest))
+
     now = utc_now()
     request_data = deepcopy(remote.get("request") or {})
+    for idx, ref in enumerate(request_data.get("references") or []):
+        if isinstance(ref, dict):
+            ref["url"] = f"/api/v1/generations/{local_id}/references/{idx}"
     request_data.update(
         {
             "comfy_node": comfy_node,
@@ -3309,6 +4131,8 @@ async def submit_proxy_generation(
         "id": local_id,
         "title": remote.get("title") or title or prompt[:120],
         "folder_id": folder_id,
+        "owner_user_id": owner_user_id,
+        "owner_username": owner_username,
         "status": remote.get("status") or "queued",
         "stage": "已提交远程代理节点",
         "progress": int(remote.get("progress") or 0),
@@ -3316,7 +4140,7 @@ async def submit_proxy_generation(
         "updated_at": remote.get("updated_at") or now,
         "cancel_requested": False,
         "request": request_data,
-        "input_paths": [],
+        "input_paths": local_input_paths,
         "proxy_peer_id": peer_device_id,
         "proxy_remote_job_id": str(remote.get("id") or ""),
         "proxy_remote_result_url": str(remote.get("result_url") or ""),
@@ -3389,9 +4213,12 @@ def schedule_proxy_poll(job_id: str) -> None:
 
 
 @app.get("/api/v1/generations/{job_id}", dependencies=[Depends(authorize)])
-async def get_generation(job_id: str):
+async def get_generation(job_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     local_job = store.get(job_id)
-    if local_job and local_job.get("request", {}).get("remote_proxy"):
+    if not local_job or not job_belongs_to_owner(local_job, owner_id):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if local_job.get("request", {}).get("remote_proxy"):
         try:
             await sync_proxy_generation(job_id)
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
@@ -3407,9 +4234,11 @@ async def update_generation(
     job_id: str,
     patch: GenerationPatch,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     values = patch.model_dump(exclude_none=True)
     if not values:
@@ -3440,9 +4269,6 @@ async def update_generation(
         raise HTTPException(status_code=422, detail="自定义 ComfyUI 工作流需要 ComfyUI 节点")
     if is_custom_workflow and request_data["comfy_node"] != "auto" and request_data["comfy_node"] not in request_data.get("workflow_node_ids", []):
         raise HTTPException(status_code=422, detail="指定节点未包含在原工作流快照的目标节点中")
-    if request_data.get("execution_mode") == "tts":
-        request_data["width"] = 32
-        request_data["height"] = 32
     if request_data.get("provider") == "runninghub" and not is_runninghub:
         raise HTTPException(status_code=422, detail="请选择与原任务工作流匹配的 RunningHub 节点")
     if is_runninghub and workflow_profile:
@@ -3497,7 +4323,7 @@ async def update_generation(
             int(request_data.get("auto_upscale_scale") or 2),
             "comfyui",
         )
-        minimum_prompt_length = 0 if task_type == "upscale" else 2 if request_data["execution_mode"] == "music3" else 8
+        minimum_prompt_length = 0 if task_type == "upscale" else 8
         if len(request_data.get("prompt", "").strip()) < minimum_prompt_length:
             raise HTTPException(
                 status_code=422,
@@ -3542,8 +4368,6 @@ async def update_generation(
         request_data["media_type"] = (
             request_data["references"][0]["type"]
             if task_type == "upscale" and request_data.get("references")
-            else "audio"
-            if request_data["execution_mode"] in {"music3", "tts"}
             else "video"
         )
         request_data["num_frames"] = align_frames(request_data["duration"])
@@ -3555,31 +4379,39 @@ async def update_generation(
 
 
 @app.post("/api/v1/generations/{job_id}/cancel", status_code=202, dependencies=[Depends(authorize)])
-async def cancel_generation(job_id: str):
+async def cancel_generation(job_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     if job.get("request", {}).get("remote_proxy"):
         peer = local_state.peer(str(job.get("proxy_peer_id") or ""), include_secrets=True)
         remote_id = str(job.get("proxy_remote_job_id") or "")
         if not peer or not remote_id:
             raise HTTPException(status_code=410, detail="远程代理记录已不存在")
-        try:
-            timeout = httpx.Timeout(15, connect=5)
-            async with httpx.AsyncClient(
-                base_url=peer["base_url"],
-                headers={"Authorization": f"Bearer {peer['access_token']}"},
-                timeout=timeout,
-                trust_env=False,
-            ) as client:
-                response = await client.post(f"/api/v1/peering/proxy/generations/{remote_id}/cancel")
-                if response.status_code >= 400:
-                    raise HTTPException(status_code=response.status_code, detail="远程任务无法取消")
-                remote = response.json()
-        except HTTPException:
-            raise
-        except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status_code=502, detail=f"远程任务取消失败：{exc}") from exc
+        remote = None
+        last_exc: Exception | None = None
+        for candidate_url in _peer_candidate_urls(peer):
+            try:
+                timeout = httpx.Timeout(15, connect=5)
+                async with httpx.AsyncClient(
+                    base_url=candidate_url,
+                    headers={"Authorization": f"Bearer {peer['access_token']}"},
+                    timeout=timeout,
+                    trust_env=False,
+                ) as client:
+                    response = await client.post(f"/api/v1/peering/proxy/generations/{remote_id}/cancel")
+                    if response.status_code >= 400:
+                        raise HTTPException(status_code=response.status_code, detail="远程任务无法取消")
+                    remote = response.json()
+                    break
+            except HTTPException:
+                raise
+            except (httpx.HTTPError, ValueError) as exc:
+                last_exc = exc
+                continue
+        if remote is None:
+            raise HTTPException(status_code=502, detail=f"远程任务取消失败：{last_exc}") from last_exc
         store.update(
             job_id,
             status=remote.get("status", "cancelled"),
@@ -3603,13 +4435,17 @@ async def regenerate_generation(
     job_id: str,
     payload: RegenerateRequest,
     incognito_code: Annotated[str | None, Header(alias="X-H3-Incognito-Code")] = None,
+    request: Request = None,
 ):
+    current_user = resolve_request_user(request)
+    owner_id = str(current_user["id"]) if current_user else ""
+    owner_username = str(current_user["username"]) if current_user else ""
     source_job = store.get(job_id)
-    if not source_job:
+    if not source_job or not job_belongs_to_owner(source_job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     if source_job["status"] not in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="任务结束后才能重新生成")
-    folder_id = normalize_folder_id(payload.folder_id)
+    folder_id = normalize_folder_id(payload.folder_id, owner_user_id=owner_id)
 
     request_data = deepcopy(source_job.get("request", {}))
     workflow_snapshot = deepcopy(source_job.get("workflow_snapshot") or {})
@@ -3620,7 +4456,8 @@ async def regenerate_generation(
     incognito = bool(request_data.get("incognito"))
     private_workflow = bool(
         workflow_snapshot.get("incognito_only")
-        or request_data.get("workflow_id") == "preset-ref2va-nsfw"
+        or request_data.get("workflow_id") in {"preset-ref2va-nsfw", "preset-fl2va-nsfw"}
+        or execution_mode == "h3-nsfw"
     )
     if private_workflow and not incognito:
         raise HTTPException(status_code=403, detail="该工作流仅能在私密模式中重新生成")
@@ -3688,9 +4525,6 @@ async def regenerate_generation(
             int(request_data.get("auto_upscale_scale") or 2),
             "comfyui",
         )
-        if execution_mode == "tts":
-            request_data["width"] = 32
-            request_data["height"] = 32
         effective_execution_mode = "upscale" if request_data.get("task_type") == "upscale" else execution_mode
         validate_execution_mode(effective_execution_mode, model_variant, incognito)
         validate_generation(
@@ -3716,8 +4550,6 @@ async def regenerate_generation(
         request_data["media_type"] = (
             references[0].get("type")
             if request_data.get("task_type") == "upscale" and references
-            else "audio"
-            if execution_mode in {"music3", "tts"}
             else "video"
         )
 
@@ -3755,6 +4587,8 @@ async def regenerate_generation(
         "id": new_job_id,
         "title": source_job.get("title") or request_data.get("prompt", "")[:120],
         "folder_id": folder_id,
+        "owner_user_id": owner_id,
+        "owner_username": owner_username,
         "status": "queued",
         "stage": "等待推理节点执行",
         "progress": 0,
@@ -3774,9 +4608,10 @@ async def regenerate_generation(
 
 
 @app.delete("/api/v1/generations/{job_id}", dependencies=[Depends(authorize)])
-async def delete_generation(job_id: str):
+async def delete_generation(job_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     if job["status"] not in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="请先取消任务，任务结束后再删除")
@@ -3785,28 +4620,36 @@ async def delete_generation(job_id: str):
         remote_id = proxy_remote_job_id(job)
         if not peer or not remote_id:
             raise HTTPException(status_code=410, detail="远程代理记录已不存在")
-        try:
-            timeout = httpx.Timeout(15, connect=5)
-            async with httpx.AsyncClient(
-                base_url=peer["base_url"],
-                headers={"Authorization": f"Bearer {peer['access_token']}"},
-                timeout=timeout,
-                trust_env=False,
-            ) as client:
-                response = await client.delete(
-                    f"/api/v1/peering/proxy/generations/{remote_id}"
-                )
-            if response.status_code not in {200, 404}:
-                detail = response.text[:500]
-                try:
-                    detail = str(response.json().get("detail") or detail)
-                except ValueError:
-                    pass
-                raise HTTPException(status_code=response.status_code, detail=detail)
-        except HTTPException:
-            raise
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"远程任务删除失败：{exc}") from exc
+        last_exc: Exception | None = None
+        deleted_remotely = False
+        for candidate_url in _peer_candidate_urls(peer):
+            try:
+                timeout = httpx.Timeout(15, connect=5)
+                async with httpx.AsyncClient(
+                    base_url=candidate_url,
+                    headers={"Authorization": f"Bearer {peer['access_token']}"},
+                    timeout=timeout,
+                    trust_env=False,
+                ) as client:
+                    response = await client.delete(
+                        f"/api/v1/peering/proxy/generations/{remote_id}"
+                    )
+                if response.status_code not in {200, 404}:
+                    detail = response.text[:500]
+                    try:
+                        detail = str(response.json().get("detail") or detail)
+                    except ValueError:
+                        pass
+                    raise HTTPException(status_code=response.status_code, detail=detail)
+                deleted_remotely = True
+                break
+            except HTTPException:
+                raise
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                continue
+        if not deleted_remotely:
+            raise HTTPException(status_code=502, detail=f"远程任务删除失败：{last_exc}") from last_exc
     manager.remove(job_id)
     store.delete(job_id)
     return {"id": job_id, "status": "deleted"}
@@ -3844,6 +4687,8 @@ def _local_asset_entry(job: dict[str, Any]) -> dict[str, Any]:
         owner_name = local_state.machine_name
     available = bool(job.get("result_path") and result_path.is_file())
     preview_path = Path(str(job.get("preview_path") or ""))
+    _, cache_bytes = store.job_storage_sizes(job)
+    quoted_id = quote(str(job["id"]), safe="")
     return {
         "id": f"job::{job['id']}",
         "job_id": str(job["id"]),
@@ -3853,13 +4698,17 @@ def _local_asset_entry(job: dict[str, Any]) -> dict[str, Any]:
         "mime_type": mime_type,
         "owner_name": owner_name,
         "owner_device_id": owner_device_id,
+        "owner_user_id": str(job.get("owner_user_id") or ""),
+        "owner_username": str(job.get("owner_username") or ""),
         "created_at": str(job.get("created_at") or ""),
-        "preview_url": f"/api/v1/generations/{quote(str(job['id']), safe='')}/preview" if preview_path.is_file() else "",
+        "result_url": f"/api/v1/generations/{quoted_id}/result" if available else "",
+        "preview_url": f"/api/v1/generations/{quoted_id}/preview" if preview_path.is_file() else "",
         "encrypted": False,
         "locked": False,
         "asset_deleted": bool(job.get("asset_deleted")) or not available,
         "folder_id": job.get("folder_id"),
         "size": result_path.stat().st_size if available else 0,
+        "cache_size": cache_bytes,
         "can_delete": local_job_is_owned(job),
     }
 
@@ -3921,8 +4770,10 @@ async def list_local_assets(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 24,
     folder_id: Annotated[str | None, Query(max_length=100)] = None,
+    request: Request = None,
 ):
-    resolved_folder_id = folder_filter_value(folder_id)
+    owner_id = resolve_owner_user_id(request)
+    resolved_folder_id = folder_filter_value(folder_id, owner_user_id=owner_id)
     local_folder_id = (
         UNFILED_FOLDER_ID
         if resolved_folder_id in {None, ROOT_FOLDER_ID}
@@ -3930,7 +4781,7 @@ async def list_local_assets(
     )
     items = [
         entry
-        for job in store.local_asset_jobs()
+        for job in store.local_asset_jobs(owner_user_id=owner_id)
         if not local_folder_id or (
             not job.get("folder_id")
             if local_folder_id == UNFILED_FOLDER_ID
@@ -3938,7 +4789,7 @@ async def list_local_assets(
         )
         if not (entry := _local_asset_entry(job))["asset_deleted"]
     ]
-    if resolved_folder_id in {None, ROOT_FOLDER_ID, UNFILED_FOLDER_ID}:
+    if owner_id == "" and resolved_folder_id in {None, ROOT_FOLDER_ID, UNFILED_FOLDER_ID}:
         items.extend(
             entry
             for item in _protected_asset_metadata()
@@ -3950,14 +4801,15 @@ async def list_local_assets(
     total_size = sum(int(item.get("size") or 0) for item in items)
     all_local_items = [
         entry
-        for job in store.local_asset_jobs()
+        for job in store.local_asset_jobs(owner_user_id=owner_id)
         if not (entry := _local_asset_entry(job))["asset_deleted"]
     ]
-    all_local_items.extend(
-        entry
-        for item in _protected_asset_metadata()
-        if not (entry := _protected_asset_entry(item))["asset_deleted"]
-    )
+    if owner_id == "":
+        all_local_items.extend(
+            entry
+            for item in _protected_asset_metadata()
+            if not (entry := _protected_asset_entry(item))["asset_deleted"]
+        )
     return {
         "data": items[start : start + page_size],
         "page": page,
@@ -3971,10 +4823,58 @@ async def list_local_assets(
     }
 
 
-def old_video_asset_candidates() -> list[dict[str, Any]]:
+def _build_storage_summary_payload(actor: dict[str, Any] | None) -> dict[str, Any]:
+    users = account_store.list_users()
+    breakdown = store.storage_breakdown(users)
+    for bucket in breakdown:
+        uid = str(bucket["user_id"])
+        bucket["is_current_user"] = bool(actor and actor["id"] == uid) or (actor is None and uid == "")
+        bucket["requires_password"] = not account_store.verify_purge_authorization(
+            target_user_id=uid,
+            actor_user=actor,
+            password="",
+        )
+    total_output = sum(int(b["output_bytes"]) for b in breakdown)
+    total_cache = sum(int(b["cache_bytes"]) for b in breakdown)
+    return {
+        "users": breakdown,
+        "total_output_bytes": total_output,
+        "total_cache_bytes": total_cache,
+        "total_bytes": total_output + total_cache,
+        "current_user": actor,
+    }
+
+
+@app.get("/api/v1/assets/storage-summary", dependencies=[Depends(authorize)])
+async def get_storage_summary(request: Request = None):
+    actor = resolve_request_user(request)
+    return _build_storage_summary_payload(actor)
+
+
+@app.post("/api/v1/assets/users/purge", dependencies=[Depends(authorize)])
+async def purge_user_storage_endpoint(payload: UserStoragePurgeRequest, request: Request = None):
+    actor = resolve_request_user(request)
+    target_uid = payload.user_id.strip()
+    if not account_store.verify_purge_authorization(
+        target_user_id=target_uid,
+        actor_user=actor,
+        password=payload.password,
+    ):
+        raise HTTPException(status_code=403, detail="清理该账户产物需要输入该账户或管理员密码")
+    try:
+        result = store.purge_user_storage(target_uid, scope=payload.scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        **result,
+        "summary": _build_storage_summary_payload(actor),
+    }
+
+
+def old_video_asset_candidates(owner_user_id: str = "") -> list[dict[str, Any]]:
     cutoff = datetime.now(UTC) - timedelta(days=30)
     candidates: list[dict[str, Any]] = []
-    for job in store.local_asset_jobs():
+    for job in store.local_asset_jobs(owner_user_id=owner_user_id):
         if not local_job_is_owned(job):
             continue
         if str(job.get("request", {}).get("media_type") or "") != "video":
@@ -4005,8 +4905,8 @@ def old_video_asset_candidates() -> list[dict[str, Any]]:
 
 
 @app.get("/api/v1/assets/local/clear-old-video/preview", dependencies=[Depends(authorize)])
-async def preview_old_video_assets():
-    items = old_video_asset_candidates()
+async def preview_old_video_assets(request: Request = None):
+    items = old_video_asset_candidates(resolve_owner_user_id(request))
     return {
         "items": items,
         "count": len(items),
@@ -4016,8 +4916,8 @@ async def preview_old_video_assets():
 
 
 @app.post("/api/v1/assets/local/clear-old-video", dependencies=[Depends(authorize)])
-async def clear_old_video_assets():
-    candidates = old_video_asset_candidates()
+async def clear_old_video_assets(request: Request = None):
+    candidates = old_video_asset_candidates(resolve_owner_user_id(request))
     deleted: list[str] = []
     for item in candidates:
         if store.delete_artifacts(item["job_id"]):
@@ -4035,14 +4935,20 @@ async def clear_old_video_assets():
 
 
 @app.post("/api/v1/assets/local/delete", dependencies=[Depends(authorize)])
-async def delete_local_assets(payload: LocalAssetsDeleteRequest):
+async def delete_local_assets(payload: LocalAssetsDeleteRequest, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     deleted: list[str] = []
     rejected: list[str] = []
     for asset_id in dict.fromkeys(payload.asset_ids):
         if asset_id.startswith("job::"):
             job_id = asset_id.removeprefix("job::")
             job = store.get(job_id) if job_id else None
-            if job and local_job_is_owned(job) and store.delete_artifacts(job_id):
+            if (
+                job
+                and job_belongs_to_owner(job, owner_id)
+                and local_job_is_owned(job)
+                and store.delete_artifacts(job_id)
+            ):
                 deleted.append(asset_id)
             else:
                 rejected.append(asset_id)
@@ -4132,11 +5038,13 @@ async def get_protected_local_asset(peer_device_id: str, job_id: str):
 
 
 @app.post("/api/v1/assets/delete-artifacts", dependencies=[Depends(authorize)])
-async def delete_asset_artifacts(payload: AssetArtifactsDeleteRequest):
+async def delete_asset_artifacts(payload: AssetArtifactsDeleteRequest, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     deleted: list[str] = []
     rejected: list[str] = []
     for job_id in payload.job_ids:
-        if job_id.startswith("peer::") or not store.get(job_id):
+        job = store.get(job_id) if not job_id.startswith("peer::") else None
+        if not job or not job_belongs_to_owner(job, owner_id):
             rejected.append(job_id)
             continue
         if store.delete_artifacts(job_id):
@@ -4145,9 +5053,10 @@ async def delete_asset_artifacts(payload: AssetArtifactsDeleteRequest):
 
 
 @app.get("/api/v1/generations/{job_id}/result", dependencies=[Depends(authorize)])
-async def get_result(job_id: str):
+async def get_result(job_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     if job["status"] != "completed":
         raise HTTPException(status_code=409, detail="任务尚未完成")
@@ -4159,32 +5068,43 @@ async def get_result(job_id: str):
         if local_state.backup_outputs_enabled():
             output_dir = settings.outputs_dir
             output_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                async with httpx.AsyncClient(base_url=peer["base_url"], timeout=httpx.Timeout(120, connect=10), trust_env=False) as client:
-                    response = await client.get(
-                        f"/api/v1/peering/export/generations/{remote_id}/result",
-                        headers={"Authorization": f"Bearer {peer['access_token']}"},
-                    )
-                    response.raise_for_status()
-                output_path = output_dir / output_file_name(job, remote_output_suffix(response, str(job.get('request', {}).get('media_type') or 'file')))
-                output_path.write_bytes(response.content)
-                store.update(job_id, result_path=str(output_path), result_url=f"/api/v1/generations/{job_id}/result")
-                job = store.get(job_id) or job
-            except (httpx.HTTPError, OSError) as exc:
-                raise HTTPException(status_code=502, detail=f"远程产物下载失败：{exc}") from exc
+            last_exc: Exception | None = None
+            downloaded = False
+            for candidate_url in _peer_candidate_urls(peer):
+                try:
+                    async with httpx.AsyncClient(base_url=candidate_url, timeout=httpx.Timeout(120, connect=10), trust_env=False) as client:
+                        response = await client.get(
+                            f"/api/v1/peering/export/generations/{remote_id}/result",
+                            headers={"Authorization": f"Bearer {peer['access_token']}"},
+                        )
+                        response.raise_for_status()
+                    output_path = output_dir / output_file_name(job, remote_output_suffix(response, str(job.get('request', {}).get('media_type') or 'file')))
+                    output_path.write_bytes(response.content)
+                    store.update(job_id, result_path=str(output_path), result_url=f"/api/v1/generations/{job_id}/result")
+                    job = store.get(job_id) or job
+                    downloaded = True
+                    break
+                except (httpx.HTTPError, OSError) as exc:
+                    last_exc = exc
+                    continue
+            if not downloaded:
+                raise HTTPException(status_code=502, detail=f"远程产物下载失败：{last_exc}") from last_exc
         else:
-            return await proxy_peer_response(peer, f"/api/v1/peering/export/generations/{remote_id}/result")
+            return await proxy_peer_response(
+                peer, f"/api/v1/peering/export/generations/{remote_id}/result", request=request
+            )
     path = Path(job["result_path"])
     if not path.exists():
         raise HTTPException(status_code=410, detail="结果文件已不存在")
     media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media_type, filename=path.name)
+    return _range_file_response(request, path, media_type=media_type, filename=path.name)
 
 
 @app.get("/api/v1/generations/{job_id}/preview", dependencies=[Depends(authorize)])
-async def get_generation_preview(job_id: str):
+async def get_generation_preview(job_id: str, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     preview = Path(str(job.get("preview_path") or ""))
     result = Path(str(job.get("result_path") or ""))
@@ -4203,9 +5123,10 @@ async def get_generation_preview(job_id: str):
 
 
 @app.patch("/api/v1/generations/{job_id}/name", dependencies=[Depends(authorize)])
-async def rename_generation(job_id: str, payload: GenerationRename):
+async def rename_generation(job_id: str, payload: GenerationRename, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     if job.get("status") != "completed" or not job.get("result_path"):
         raise HTTPException(status_code=409, detail="仅已完成且存在产物的任务支持重命名")
@@ -4213,9 +5134,10 @@ async def rename_generation(job_id: str, payload: GenerationRename):
 
 
 @app.get("/api/v1/generations/{job_id}/references/{index}", dependencies=[Depends(authorize)])
-async def get_reference(job_id: str, index: int):
+async def get_reference(job_id: str, index: int, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     job = store.get(job_id)
-    if not job:
+    if not job or not job_belongs_to_owner(job, owner_id):
         raise HTTPException(status_code=404, detail="任务不存在")
     input_paths = job.get("input_paths", [])
     references = job.get("request", {}).get("references", [])
@@ -4234,10 +5156,11 @@ async def get_reference(job_id: str, index: int):
 
 
 @app.get("/api/v1/logs", dependencies=[Depends(authorize)])
-async def get_logs(limit: Annotated[int, Query(ge=1, le=500)] = 100):
+async def get_logs(limit: Annotated[int, Query(ge=1, le=500)] = 100, request: Request = None):
+    owner_id = resolve_owner_user_id(request)
     return {
-        "data": store.logs(limit),
-        "queue": manager.queue_snapshot(),
+        "data": store.logs(limit, owner_user_id=owner_id),
+        "queue": manager.queue_snapshot(owner_user_id=owner_id),
         "nodes": manager.nodes_public(),
         "revision": f"{store.revision}:{manager.revision}",
     }
@@ -4260,10 +5183,11 @@ async def stream_events(
         yield "retry: 3000\n\n"
         try:
             while not await request.is_disconnected():
+                owner_id = resolve_owner_user_id(request)
                 peers = {
                     str(peer["device_id"]): peer
-                    for peer in local_state.peers(include_secrets=True)
-                    if local_state.sharing_enabled
+                    for peer in local_state.peers(include_secrets=True, studio_only=True)
+                    if local_state.sharing_enabled and owner_id == ""
                 }
                 for peer_id in list(peer_tasks):
                     if peer_id in peers:
@@ -4280,9 +5204,9 @@ async def stream_events(
 
                 peering_revision, _ = local_state.events_since(0)
                 pairing_period = int(time.time() // 30) if local_state.sharing_enabled else 0
-                payload = local_event_snapshot(store_cursor)
+                payload = local_event_snapshot(store_cursor, owner_user_id=owner_id)
                 revision = (
-                    f"{payload['revision']}:{peering_revision}:{pairing_period}"
+                    f"{payload['revision']}:{peering_revision}:{pairing_period}:{owner_id}"
                 )
                 if revision != last_revision:
                     payload["revision"] = revision
@@ -4397,7 +5321,7 @@ def openai_stream_response(
 
 @app.post("/api/v1/prompts/optimize", dependencies=[Depends(authorize)])
 async def optimize_prompt(payload: OptimizePromptRequest):
-    if payload.execution_mode != "tts" and payload.duration > 15 and payload.execution_mode != "h3-sa":
+    if payload.duration > 15 and payload.execution_mode != "h3-sa":
         raise HTTPException(status_code=422, detail="提示词优化的 H3 时长范围为 1–15 秒")
     if payload.execution_mode == "native" and payload.duration > 15:
         raise HTTPException(status_code=422, detail="普通 H3 提示词优化的时长范围为 1–15 秒")
@@ -4405,14 +5329,7 @@ async def optimize_prompt(payload: OptimizePromptRequest):
     stored_ai = local_state.ai_config(include_secret=True)
     api_key = str(stored_ai.get("api_key") or "")
     labels = []
-    if payload.execution_mode == "tts":
-        for index, item in enumerate(
-            (item for item in payload.references if item.get("type") == "audio"),
-            start=1,
-        ):
-            labels.append(f"<Audio {index}>：{item.get('name') or '人物音频参考'}")
-        system_prompt = TTS_SYSTEM_PROMPT
-    elif payload.model_variant == "fl2va-fp8":
+    if payload.model_variant == "fl2va-fp8":
         for index, item in enumerate(payload.references[:2], start=1):
             if item.get("type") != "image":
                 continue
@@ -4432,20 +5349,12 @@ async def optimize_prompt(payload: OptimizePromptRequest):
             )
         system_prompt = REF2VA_SYSTEM_PROMPT
     context = "\n".join(labels) if labels else "未提供带名称的参考素材。"
-    if payload.execution_mode == "tts":
-        user_message = (
-            f"目标音频时长：{payload.duration:g} 秒。\n"
-            f"按说话者顺序排列的音频参考：\n{context}\n\n"
-            f"用户提供的人物特征与完整对白：\n{payload.prompt.strip()}\n\n"
-            "输出符合 H3 Ref2VA 习惯的六段式英文提示词，并保持对白原始语言和原文。"
-        )
-    else:
-        user_message = (
-            f"目标视频时长：{payload.duration:g} 秒。\n"
-            f"按稳定顺序排列的参考素材：\n{context}\n\n"
-            f"用户的自然语言需求：\n{payload.prompt.strip()}\n\n"
-            "请严格使用简体中文输出最终 H3 提示词。"
-        )
+    user_message = (
+        f"目标视频时长：{payload.duration:g} 秒。\n"
+        f"按稳定顺序排列的参考素材：\n{context}\n\n"
+        f"用户的自然语言需求：\n{payload.prompt.strip()}\n\n"
+        "请严格使用简体中文输出最终 H3 提示词。"
+    )
 
     return openai_stream_response(
         url,
@@ -4457,45 +5366,13 @@ async def optimize_prompt(payload: OptimizePromptRequest):
     )
 
 
-@app.post("/api/v1/music/assist", dependencies=[Depends(authorize)])
-async def assist_music(payload: MusicAssistRequest):
-    url = openai_chat_url(payload.base_url)
-    stored_ai = local_state.ai_config(include_secret=True)
-    api_key = str(stored_ai.get("api_key") or "")
-    lyrics = payload.lyrics.strip() or "未提供歌词或歌词草稿。"
-    if payload.task == "arrangement":
-        system_prompt = MUSIC3_ARRANGEMENT_SYSTEM_PROMPT
-        user_message = (
-            f"Target duration: {payload.duration:g} seconds.\n\n"
-            f"Music description:\n{payload.prompt.strip()}\n\n"
-            f"Tagged lyrics for emotional context and section directives only:\n{lyrics}"
-        )
-        temperature = 0.35
-    else:
-        system_prompt = MUSIC3_LYRICS_SYSTEM_PROMPT
-        user_message = (
-            f"目标时长：{payload.duration:g} 秒。\n\n"
-            f"歌曲需求：\n{payload.prompt.strip()}\n\n"
-            f"现有歌词或草稿：\n{lyrics}"
-        )
-        temperature = 0.65
-    return openai_stream_response(
-        url,
-        api_key,
-        payload.model,
-        system_prompt,
-        user_message,
-        temperature,
-    )
-
-
-static_dir = Path(__file__).resolve().parents[1] / "static"
+static_dir = resource_root() / "static"
 app.mount("/assets", StaticFiles(directory=static_dir), name="assets")
 
 
 @app.get("/AGENT.md", include_in_schema=False)
 async def agent_documentation():
-    document_path = Path(__file__).resolve().parents[1] / "AGENT.md"
+    document_path = resource_root() / "AGENT.md"
     try:
         content = document_path.read_text(encoding="utf-8")
     except OSError as exc:

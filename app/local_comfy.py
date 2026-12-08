@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -220,14 +221,17 @@ def _command_works(command: list[str], timeout: float = 10.0) -> bool:
     return result.returncode == 0
 
 
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _probe(url: str, timeout: float = 2.0) -> bool:
-    """探测地址上是否已有可用的 ComfyUI 服务。"""
+    """探测地址上是否已有可用的 ComfyUI 服务（绕过系统代理直连回环端口）。"""
     base = (url or "").strip().rstrip("/")
     if not base:
         return False
     for path in ("/system_stats", "/"):
         try:
-            with urllib.request.urlopen(f"{base}{path}", timeout=timeout) as response:
+            with _DIRECT_OPENER.open(f"{base}{path}", timeout=timeout) as response:
                 if 200 <= int(response.status) < 500:
                     return True
         except urllib.error.HTTPError as exc:
@@ -236,6 +240,25 @@ def _probe(url: str, timeout: float = 2.0) -> bool:
         except (urllib.error.URLError, OSError, ValueError):
             continue
     return False
+
+
+def _terminate_process(process: subprocess.Popen[bytes], *, force: bool = False) -> None:
+    if os.name != "nt":
+        try:
+            pid = int(process.pid)
+            pgid = os.getpgid(pid)
+            if pgid > 1 and pgid != os.getpgrp():
+                os.killpg(pgid, signal.SIGKILL if force else signal.SIGTERM)
+                return
+        except (OSError, TypeError, ValueError):
+            pass
+    try:
+        if force:
+            process.kill()
+        else:
+            process.terminate()
+    except OSError:
+        pass
 
 
 class _ProcessTreeGuard:
@@ -364,6 +387,7 @@ class LocalComfySupervisor:
         log_dir: Path,
         *,
         event_sink: Callable[..., None] | None = None,
+        on_ready: Callable[[str], None] | None = None,
         start_wait: float = 5.0,
         ready_timeout: float = 180.0,
         poll_interval: float = 1.0,
@@ -371,6 +395,7 @@ class LocalComfySupervisor:
         self.log_dir = Path(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self._event_sink = event_sink
+        self._on_ready = on_ready
         self.start_wait = max(0.0, float(start_wait))
         self.ready_timeout = max(self.start_wait, float(ready_timeout))
         self.poll_interval = max(0.05, float(poll_interval))
@@ -399,6 +424,7 @@ class LocalComfySupervisor:
         launch_path: str,
         *,
         command_template: str | None = None,
+        extra_args: list[str] | None = None,
         wait: float | None = None,
     ) -> dict[str, Any]:
         key = str(node_id)
@@ -458,6 +484,11 @@ class LocalComfySupervisor:
             with self._lock:
                 self._states[key] = state
             self._emit(f"本地 ComfyUI 已在运行（{name} · {key}），无需重复启动")
+            if self._on_ready:
+                try:
+                    self._on_ready(key)
+                except Exception:
+                    pass
             return dict(state)
 
         try:
@@ -479,6 +510,11 @@ class LocalComfySupervisor:
                 listen,
                 port,
             )
+            if extra_args:
+                for idx, token in enumerate(extra_args):
+                    if token.startswith("--") and token in command:
+                        continue
+                    command.append(token)
         except ValueError:
             with self._lock:
                 self._states.pop(key, None)
@@ -523,6 +559,7 @@ class LocalComfySupervisor:
                     stderr=subprocess.STDOUT,
                     env=env,
                     creationflags=flags,
+                    start_new_session=(os.name != "nt"),
                 )
         except OSError as exc:
             message = f"启动本地 ComfyUI 失败（{name} · {key}）：{exc}"
@@ -585,17 +622,11 @@ class LocalComfySupervisor:
         with self._lock:
             state["status"] = "stopping"
         self._emit(f"正在关闭本地 ComfyUI：{name}（{key}）")
-        try:
-            process.terminate()
-        except OSError:
-            pass
+        _terminate_process(process, force=False)
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            try:
-                process.kill()
-            except OSError:
-                pass
+            _terminate_process(process, force=True)
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -624,10 +655,7 @@ class LocalComfySupervisor:
             name = states.get(key, {}).get("name") or key
             logger.info("应用退出，正在关闭本地 ComfyUI：%s（%s）pid=%s", name, key, process.pid)
             self._emit(f"应用退出，正在关闭本地 ComfyUI：{name}（{key}）")
-            try:
-                process.terminate()
-            except OSError:
-                continue
+            _terminate_process(process, force=False)
         deadline = time.monotonic() + max(0.0, float(timeout))
         for key, process in items:
             remaining = max(0.1, deadline - time.monotonic())
@@ -635,7 +663,7 @@ class LocalComfySupervisor:
                 process.wait(timeout=remaining)
             except subprocess.TimeoutExpired:
                 try:
-                    process.kill()
+                    _terminate_process(process, force=True)
                     process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
@@ -660,6 +688,11 @@ class LocalComfySupervisor:
                         state["status"] = "running"
                         state["ready_at"] = utc_now()
                     self._emit(f"本地 ComfyUI 已就绪：{state.get('name') or key}（{key}）")
+                    if self._on_ready:
+                        try:
+                            self._on_ready(key)
+                        except Exception:
+                            pass
                 elif time.monotonic() - started > self.ready_timeout:
                     with self._lock:
                         state = self._states.get(key) or {}

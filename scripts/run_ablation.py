@@ -36,14 +36,9 @@ def align_frames(duration: float) -> int:
 def job_for(variant: str, mode: str, *, steps: int = 8) -> tuple[dict[str, Any], list[str]]:
     references: list[dict[str, Any]]
     names: list[str]
-    if variant == "music3-int8":
-        references, names = [], []
-    elif mode == "digital-human":
+    if mode == "digital-human":
         references = [{"type": "image"}, {"type": "audio"}]
         names = ["ablation_portrait.png", "ablation_drive.wav"]
-    elif mode == "tts":
-        references = [{"type": "audio"}, {"type": "audio"}]
-        names = ["ablation_speaker_1.wav", "ablation_speaker_2.wav"]
     elif variant == "fl2va-fp8":
         references = [{"type": "image"}]
         names = ["ablation_first_frame.png"]
@@ -60,14 +55,14 @@ def job_for(variant: str, mode: str, *, steps: int = 8) -> tuple[dict[str, Any],
 
     request: dict[str, Any] = {
         "prompt": "固定机位，人物缓慢转身，保持身份、服装、光线和环境连续。",
-        "lyrics": "[Instrumental]" if variant == "music3-int8" else "",
+        "lyrics": "",
         "model_variant": variant,
         "execution_mode": mode,
         "width": 608,
         "height": 352,
         "duration": 3.0,
         "num_frames": align_frames(3.0),
-        "steps": 30 if mode == "music3" else steps,
+        "steps": steps,
         "seed": 1729,
         "references": references,
         "ref_image_size": "match",
@@ -83,10 +78,6 @@ def job_for(variant: str, mode: str, *, steps: int = 8) -> tuple[dict[str, Any],
         "sa_dense_blocks": "0",
         "sa_stage2_denoise": 0.35,
     }
-    if mode == "music3":
-        request["prompt"] = "Instrumental synth-pop, 112 BPM, bright analog bass, wide chorus."
-    if mode == "tts":
-        request["prompt"] = "(S1) 成年女性，语速平稳，语气克制。<d>[中文] 开始录音。</d>"
     return {"id": f"ablation-{variant}-{mode}-{steps}", "input_paths": [], "request": request}, names
 
 
@@ -145,8 +136,6 @@ def workflow_path(settings: Settings, variant: str, mode: str) -> Path:
         ("ref2va-fp8", "vdn-h3"): settings.comfy_ref2va_vdn_workflow,
         ("ref2va-fp8", "h3-nsfw"): settings.comfy_nsfw_workflow,
         ("ref2va-fp8", "digital-human"): settings.comfy_digital_human_workflow,
-        ("ref2va-fp8", "tts"): settings.comfy_tts_workflow,
-        ("music3-int8", "music3"): settings.comfy_music3_workflow,
     }
     return paths[(variant, mode)]
 
@@ -156,7 +145,6 @@ def run_case(engine: ComfyUIH3Engine, settings: Settings, variant: str, mode: st
     workflow = engine._build_workflow(
         job,
         names,
-        music3_device="cuda:0" if mode == "music3" else None,
     )
     flags = component_flags(workflow)
     return {
@@ -237,8 +225,6 @@ def markdown(report: dict[str, Any]) -> str:
         inputs = item["inputs"]
         if item["execution_mode"] == "vdn-h3":
             config = f"{inputs['144'].get('vdn_checkpoint')}，turbo={inputs['144'].get('apply_turbo_adapter')}"
-        elif item["execution_mode"] == "music3":
-            config = f"steps={inputs['9'].get('steps')}，force_duration={inputs['13'].get('force_duration')}"
         else:
             config = f"steps={item['steps']}"
         lines.append(
@@ -269,10 +255,8 @@ def main() -> int:
         ("fl2va-fp8", "vdn-h3", 8),
         ("fl2va-fp8", "vdn-h3", 50),
         ("ref2va-fp8", "vdn-h3", 8),
-        ("ref2va-fp8", "h3-nsfw", 8),
+        ("ref2va-fp8", "h3-nsfw", 4),
         ("ref2va-fp8", "digital-human", 20),
-        ("ref2va-fp8", "tts", 20),
-        ("music3-int8", "music3", 30),
     ]
     for variant, mode, steps in case_specs:
         cases.append(run_case(engine, settings, variant, mode, steps))

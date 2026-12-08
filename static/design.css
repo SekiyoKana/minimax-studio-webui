@@ -1330,20 +1330,7 @@ button { appearance: none; -webkit-appearance: none; }
   .node-editor-dialog { width: 100%; max-height: calc(100dvh - 24px); border-radius: 20px; }
 }
 
-/* Music3: prompt and lyrics share one row so the composer keeps its height */
 .composer-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
-.composer-box.music3-mode .composer-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.composer-box.music3-mode #prompt,
-.composer-box.music3-mode .lyrics-input {
-  height: 96px;
-  min-height: 96px;
-  overflow-y: auto;
-  resize: none;
-}
-.composer-box.music3-mode .lyrics-input {
-  border-top: 0;
-  border-left: 1px solid var(--line);
-}
 
 
 /* Keep the enhanced node-type select at the same 44px field height */
@@ -2187,5 +2174,223 @@ html[data-composer-style="floating"] .composer-hotzone:focus-visible { outline: 
 .confirm-actions button:hover { background: var(--surface-soft); }
 .confirm-actions button.danger { border-color: var(--danger); background: var(--danger); color: #fff; }
 .confirm-actions button.danger:hover { background: color-mix(in srgb, var(--danger) 88%, #000); }
-.confirm-actions button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
-.confirm-actions button.primary:hover { background: #0077ed; }
+.confirm-actions button.primary { border-color: var(--blue); background: var(--blue); color: var(--surface); }
+.confirm-actions button.primary:hover { background: color-mix(in srgb, var(--blue) 90%, var(--ink)); }
+
+/* Multi-account header pill & pre-entry gate */
+.account-pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  max-width: 150px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--fill-quaternary);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: var(--text-small);
+  font-weight: 500;
+  transition: background .16s var(--ease), border-color .16s var(--ease);
+}
+.account-pill-button:hover { background: var(--fill-tertiary); border-color: var(--line-strong); }
+.account-pill-button.is-logged-in {
+  border-color: color-mix(in srgb, var(--blue) 30%, transparent);
+  background: var(--accent-soft);
+  color: var(--blue);
+}
+.account-pill-button svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.account-pill-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.account-gate-modal { z-index: 150; }
+.account-gate-dialog { width: min(460px, calc(100% - 28px)); }
+.account-gate-body { display: grid; gap: 14px; padding: 12px 24px 24px; }
+.account-mode-tabs { margin: 0 0 10px; }
+.account-auth-form { display: grid; gap: 12px; }
+.account-auth-form label:not(.switch-row) { display: grid; gap: 6px; font-size: var(--text-small); color: var(--muted); }
+.account-auth-form input[type="text"],
+.account-auth-form input[type="password"] {
+  height: 40px;
+  padding: 0 13px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-body);
+}
+.account-gate-actions { display: grid; gap: 8px; margin-top: 4px; }
+.account-gate-actions button,
+.account-active-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: var(--text-ui);
+  font-weight: 500;
+}
+.account-gate-actions button:hover,
+.account-active-actions button:hover { background: var(--fill-tertiary); }
+.account-gate-actions button.primary,
+.account-active-actions button.primary {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--surface);
+}
+.account-active-actions button.danger {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
+}
+.account-active-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--fill-secondary);
+}
+.account-active-info { display: flex; align-items: center; gap: 12px; }
+.account-avatar {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--blue);
+}
+.account-active-info strong { display: block; color: var(--ink); font-size: var(--text-body); }
+.account-active-info small { color: var(--muted); font-size: var(--text-caption); }
+.account-active-actions { display: grid; gap: 8px; }
+
+/* Per-user storage & cache summary in Local Assets Manager */
+.user-storage-section {
+  display: grid;
+  gap: 10px;
+  margin: 0 24px 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--fill-secondary);
+}
+.user-storage-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.user-storage-header strong { display: block; color: var(--ink); font-size: var(--text-ui); }
+.user-storage-totals { color: var(--muted); font-size: var(--text-caption); }
+.user-storage-list {
+  display: grid;
+  gap: 8px;
+  max-height: 184px;
+  overflow-y: auto;
+}
+.user-storage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.user-storage-meta { display: grid; gap: 3px; min-width: 180px; }
+.user-storage-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--text-ui); color: var(--ink); }
+.user-storage-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-quaternary);
+  color: var(--muted);
+  font-size: var(--text-micro);
+  font-weight: 500;
+}
+.user-storage-badge.current { background: var(--accent-soft); color: var(--blue); }
+.user-storage-metrics { color: var(--muted); font-size: var(--text-caption); }
+.user-storage-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.user-storage-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: var(--text-caption);
+}
+.user-storage-actions button:hover:not(:disabled) { background: var(--fill-tertiary); }
+.user-storage-actions button.danger {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
+}
+.user-storage-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.user-purge-modal { z-index: 155; }
+
+/* Peering LAN / Tailscale chips & nearby discovery */
+.peering-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.peering-panel-head h3 { margin: 0; }
+.peer-address-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.peer-address-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--fill-tertiary);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: var(--text-caption);
+}
+.peer-address-chip:hover { border-color: var(--blue); color: var(--blue); }
+.peer-address-chip b { color: var(--muted); font-weight: 500; }
+.nearby-peers-list { display: grid; gap: 6px; margin-bottom: 8px; }
+.nearby-peer-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--fill-secondary);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  font-size: var(--text-small);
+}
+.nearby-peer-item:hover { border-color: var(--blue); background: var(--accent-soft); }
+.nearby-peer-item small { display: block; color: var(--muted); font-size: var(--text-caption); }
+
+/* Built-in ComfyUI status strip in Node Manager */
+.node-builtin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.node-builtin-prepare {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--blue);
+  cursor: pointer;
+  font-size: var(--text-caption);
+}
+.node-builtin-prepare:hover:not(:disabled) { background: var(--accent-soft); }
+.node-builtin-prepare:disabled { opacity: .5; cursor: wait; }

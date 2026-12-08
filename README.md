@@ -4,366 +4,318 @@
 
 # MiniMax H3 Studio
 
-MiniMax H3 视频、语音、Music3 与 ComfyUI 工作流控制服务
+MiniMax H3 联合音视频生成、内置 ComfyUI 托管与多端协同创作工作台
 
+[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-111827?style=flat-square)](#版本与历史归档)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![ComfyUI](https://img.shields.io/badge/ComfyUI-backend-222222?style=flat-square)](https://github.com/Comfy-Org/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/ComfyUI-Built--in-222222?style=flat-square)](https://github.com/Comfy-Org/ComfyUI)
 [![MiniMax H3](https://img.shields.io/badge/MiniMax-H3-DF4A32?style=flat-square)](https://huggingface.co/MiniMaxAI/MiniMax-H3)
 
-[中文](README.md) | [English](README.en.md)
+[中文](README.md) | [English](README.en.md) | [Beta 归档文档](version/beta/README.md)
 
-[功能](#功能) · [界面](#界面) · [工作流](#工作流) · [生成方案](#生成方案) · [本地-comfyui](#本地-comfyui) · [数据流程](#数据流程) · [更新日志](#更新日志) · [部署](#部署) · [验证](#验证)
+[核心特性](#核心特性) · [运行与功能展示](#运行与功能展示) · [快速安装与启动](#快速安装与启动) · [完整使用手册](#完整使用手册) · [内置工作流矩阵](#内置工作流矩阵) · [系统架构与数据目录](#系统架构与数据目录) · [版本与历史归档](#版本与历史归档)
 
 </div>
 
-MiniMax H3 Studio 为 MiniMax H3、H3 TTS、数字人、Music3 和通用 RunningHub 工作流提供统一的网页界面、HTTP API、桌面入口与 Android 远程客户端。服务负责请求校验、参考文件上传、持久化队列、推理节点调度、实时事件、任务恢复、素材管理和产物交付。
+MiniMax H3 Studio `1.0.0` 是面向 MiniMax H3 联合音视频生成、数字人音频驱动、图片/视频超分以及通用 ComfyUI / RunningHub 工作流的一体化创作平台，同时提供响应式网页工作台、HTTP API、macOS / Windows 桌面客户端与 Android 远程客户端。平台内置按需自动部署的 ComfyUI 运行时与多源断点续传模型管家，支持多账号独立空间隔离、局域网与 Tailscale 跨设备互联调度、持久化任务恢复与分用户存储清理。
 
-![工作台](docs/images/h3-studio-overview.jpg)
+![MiniMax H3 Studio 1.0.0 工作台](docs/images/h3-studio-overview.jpg)
+
+> [!NOTE]
+> **版本归档说明**：当前 `main` 分支为 **`1.0.0` 正式版**。原 Beta 阶段的完整代码已归档保存在 Git `beta` 分支；Beta 版本的原版 `README.md`、`AGENT.md` 及相关历史文档与截图均已封存至 [`version/beta/`](version/beta/) 目录备查。
 
 > [!IMPORTANT]
-> 仓库不包含模型权重。部署前请确认 MiniMax H3、Music3、相关 LoRA、ComfyUI 和自定义节点的许可条件。
+> 仓库本身不包含大模型权重文件。首次运行本地生成任务或手动拉取模型前，请确认您符合 MiniMax H3、相关加速 LoRA、`10Eros-Max`、ComfyUI 及自定义节点的许可证条款。
 
-## 功能
+---
 
-| 模块 | 能力 |
+## 核心特性
+
+| 功能模块 | `1.0.0` 核心能力 |
 |---|---|
-| 视频生成 | FL2VA、Ref2VA、8 步 LoRA、双阶段采样、H3 SA、VDN H3、数字人和 H3 NSFW |
-| 音频生成 | Music3 INT8 和 H3 TTS，支持歌词、曲风描述和音频参考 |
-| 长视频 | H3 SA 按合法帧网格拆分、传递上下文、裁切重复帧并合并视频 |
-| VDN H3 | 8 至 50 步，自动选择 DMD 或 B stage 路径 |
-| 任务队列 | 持久化排队、节点调度、取消、重新生成、checkpoint 恢复和实时进度 |
-| 总体耗时 | 从任务开始由推理节点处理起计算，排队等待时间不计入 |
-| 素材库 | 搜索、分页、状态筛选、首帧封面、弹窗预览、下载和重命名 |
-| 文件夹 | 单层文件夹、批量移动、未分组根目录和删除保护 |
-| 本地素材管理 | 容量统计、30 天前视频清理和产物删除 |
-| 详情窗口 | 多窗口详情，支持拖拽与侧栏收起 |
-| 节点管理 | ComfyUI 与 RunningHub 节点配置、健康检查和启停 |
-| 工作流管理 | 导入 ComfyUI API 工作流，配置字段与参考素材并同步 |
-| 运行日志 | 顶部入口、队列角标、可拖动日志框和实时错误 |
-| 本地 ComfyUI | 实验性：从应用启动并托管本机 ComfyUI |
-| 多端互联 | 局域网或 Tailscale 配对、授权撤销、本机代理任务和远端素材只读访问 |
-| Android 客户端 | 手机和平板远程连接 Studio 服务，固定 FL2VA FP8 + 8 步 LoRA，支持远端 ComfyUI、RunningHub、多端互联、任务进度和结果下载；当前为 Beta，尚未完成实机测试 |
-| 外观 | 日间、夜间和跟随系统三种外观，默认跟随系统 |
-| Agent 接入 | 公开 `AGENT.md`、OpenAPI JSON 和 Skill 创建规范 |
+| **全链路音视频生成** | 支持 **FL2VA**（首帧 / 首尾帧）与 **Ref2VA**（最多 9 图 + 3 视频 + 3 音频多模态参考），覆盖 **4 步 / 8 步 Turbo LoRA 加速**、原生 20 步基线、**H3 SA**（高分二阶段精修与最长 300 秒连续长视频自动拼接）、**VDN-H3**（8–50 步自适应 DMD / Stage-B）及双阶段潜空间放大 |
+| **数字人与画质超分** | 内置人像 + 驱动音频口型同步的**数字人模式**；提供真人、动漫、3D 三类图片与视频 `2x` / `4x` 超分，并支持视频生成完成后**自动超分**与长视频显存自适应切片合成 |
+| **私密模式 `10Eros-Max`** | 无痕私密模式升级为与普通 H3 4 步工作流一致的拓扑（同时支持 FL2VA 与 Ref2VA），主模型采用 `TenStrip/10Eros-Max`，根据当前 GPU 显存或统一内存自动匹配 `bf16` / `int8` / `w4a8-14gb` 档位并按需下载 |
+| **内置 ComfyUI 与按需模型** | 无需手动预装 ComfyUI：需要时自动准备独立 Python 3.11 环境、解压内置核心与自定义节点、安装平台匹配的 PyTorch（CUDA / Apple Silicon MPS），并在任务执行前自动测速 `hf-mirror` / `ModelScope` / `HuggingFace` 断点续传拉取所需模型 |
+| **多账号隔离与分用户清理** | 进入主页前弹出身份门禁：登录账户后**仅显示当前账户生成的内容**且文件严格仅自己可见；不登录进入则**仅可见无账户归属文件**。清理面板按用户分别统计**生成产物占用**与**参考文件缓存**，支持单独清理指定账户的缓存或产物 |
+| **多端互联（LAN & Tailscale）** | 支持局域网 UDP 广播与 Tailscale 节点自动发现、6 位动态配对码双向互联、多地址故障自动切换、跨设备推理节点代理调度、“互联共享素材”专属目录与 HTTP `Range` 206 视频流式拖动播放 |
+| **Android 自动发现客户端** | 手机与平板启动后自动探测局域网及 Tailscale 网络中的可用客户端；严格校验桌面端已开启**多端互联**且手机已通过 **6 位配对码**授权后自动直连工作台 |
+| **多视图工作台与 Agent 接入** | 提供日间、极光夜间（Aurora）与跟随系统主题，支持对话、极简、宽屏宫格三种消息视图及多开浮动详情窗；内置公开 `/AGENT.md` 与 `/openapi.json` 供 AI Agent 调用 |
 
+---
 
-> [!WARNING]
-> Android APK 当前处于 Beta 阶段，尚未经过真实 Android 手机或平板实机测试。目前仅完成 APK 构建和代码静态检查；安装、连接、文件选择、下载等设备行为尚未实机验证。
+## 运行与功能展示
 
-## 界面
+### 1. 日间工作台与夜间极光主题
 
-| 工作台 | 夜间工作台 |
+| 日间创作工作台（1.0.0） | 夜间极光主题（Aurora） |
 |---|---|
-| ![工作台](docs/images/h3-studio-overview.jpg) | ![夜间工作台](docs/images/h3-studio-aurora.jpg) |
+| ![日间工作台](docs/images/h3-studio-overview.jpg) | ![夜间工作台](docs/images/h3-studio-aurora.jpg) |
 
-| 工作流管理 | 推理节点 |
+### 2. 多账号空间门禁与分用户存储/缓存清理
+
+| 主页前置身份选择与登录/注册门禁 | 分用户产物占用与参考缓存独立清理 |
 |---|---|
-| ![工作流管理](docs/images/h3-studio-workflows.jpg) | ![推理节点](docs/images/h3-studio-nodes.jpg) |
+| ![多账号登录门禁](docs/images/h3-studio-accounts.jpg) | ![分用户存储与缓存清理](docs/images/h3-studio-storage.jpg) |
 
-![运行日志](docs/images/h3-studio-ops.jpg)
+### 3. 内置 ComfyUI 节点托管与工作流中心
 
-## 工作流
-
-内置工作流和用户导入的工作流统一保存在 `data/config.db`。首次创建数据库时，`workflows/` 下的内置 JSON 会写入预设配置，运行时直接读取数据库；之后不会再用环境变量指定工作流文件。
-
-所有本项目提供的工作流包，以及同步到 ComfyUI 的自定义工作流，文件名都以 `H3Studio_` 开头，方便在 ComfyUI 的用户工作流目录中识别。
-
-### 内置工作流
-
-| 文件 | 用途 |
+| 内置 ComfyUI 按需部署与多节点管理 | 内置 `H3Studio_` 预设与自定义工作流同步 |
 |---|---|
-| `H3Studio_minimax_h3_fl2va_fp8_720p_15s_api.json` | FL2VA 原生采样 |
-| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_api.json` | FL2VA 8 步 LoRA |
-| `H3Studio_minimax_h3_fl2va_fp8_sa_api.json` | FL2VA H3 SA |
-| `H3Studio_minimax_h3_fl2va_vdn_api.json` | FL2VA VDN-H3 |
-| `H3Studio_minimax_h3_ref2va_fp8_scaled_api.json` | Ref2VA 原生采样 |
-| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json` | Ref2VA 8 步 LoRA |
-| `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` | Ref2VA H3 SA |
-| `H3Studio_minimax_h3_ref2va_vdn_api.json` | Ref2VA VDN-H3 |
-| `H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json` | 双阶段采样 |
-| `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` | 数字人 |
-| `H3Studio_minimax_h3_ref2va_fp8_tts_api.json` | H3 TTS |
-| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | H3 NSFW（仅私密模式） |
-| `H3Studio_minimax_music3_int8_api.json` | Music3 INT8 |
-| `H3Studio_comfy_upscale_image_api.json` | 图片超分 |
-| `H3Studio_comfy_upscale_video_api.json` | 视频超分 |
+| ![推理节点与内置 ComfyUI](docs/images/h3-studio-nodes.jpg) | ![工作流管理中心](docs/images/h3-studio-workflows.jpg) |
 
-内置预设只能调整是否在生成区显示，不能修改或删除。
+### 4. 多端互联自动发现、外观设置与实时运行监控
 
-### 自定义工作流
+| 局域网 / Tailscale 自动发现与设备配对 | 外观主题与对话视图个性化设置 |
+|---|---|
+| ![多端互联与设备发现](docs/images/h3-studio-peering.jpg) | ![外观与视图设置](docs/images/h3-studio-skins.jpg) |
 
-网页端「工作流」弹框可导入 ComfyUI API 格式 JSON，并配置字段映射、参考素材、结果节点、目标节点和生成区显示。提交任务后按创建时的快照执行，调度只选择已同步且在线的节点；参考素材上限为图片 9 张、视频 3 段、音频 3 段。保存后服务会同步到目标 ComfyUI 的用户工作流目录并校验，错误写入运行日志。
+![实时运行日志与持久化任务队列](docs/images/h3-studio-ops.jpg)
 
-## 本地 ComfyUI
+---
 
-设置 →「实验性功能」中的「绑定本地 ComfyUI 服务」默认关闭。开启后，本机 ComfyUI 节点会显示可接管状态，可在节点卡片中启动或停止托管进程。应用优先使用节点目录中的私有环境，日志写入 `data/local-comfy/` 并同步到运行日志；退出时会结束自己启动的进程，外部启动的 ComfyUI 不受影响。启动命令支持常用占位符配置。
+## 快速安装与启动
 
-## 数据流程
+### 方式一：桌面应用（推荐个人工作站使用）
 
-```mermaid
-flowchart LR
-    A[网页或 Agent 请求] --> B[FastAPI 参数校验]
-    B --> C[保存上传文件与任务 JSON]
-    C --> D[JobStore 持久化队列]
-    D --> E[节点健康检查与调度]
-    E --> F{推理后端}
-    F --> G[ComfyUI]
-    F --> H[RunningHub]
-    G --> I[checkpoint、进度和事件]
-    H --> I
-    I --> J[生成产物与视频首帧封面]
-    J --> K[素材库、文件夹和下载接口]
+桌面版封装了本地 Web 服务与原生窗口，内置 ComfyUI 托管能力开箱即用：
+
+```bash
+python3 -m venv .venv-desktop
+source .venv-desktop/bin/activate   # Windows PowerShell: .\.venv-desktop\Scripts\Activate.ps1
+pip install -r requirements-desktop.txt
+python scripts/run_desktop.py
 ```
 
-任务目录和配置数据保存在 `data/`：
+如需自行打包桌面安装包（Windows 生成 `dist/MiniMaxH3Studio`，macOS 生成 `.app` 与 `.dmg`）：
 
-| 路径 | 数据 |
-|---|---|
-| `data/config.db` | 节点、文件夹、工作流、桌面设置和互联设备 |
-| `data/jobs/` | 任务 JSON、任务日志和 checkpoint |
-| `data/uploads/` | 任务参考文件 |
-| `data/outputs/` | API 管理的生成产物、sidecar 和视频封面 |
-| `data/local-comfy/` | 托管的本地 ComfyUI 进程日志 |
+```bash
+python scripts/build_desktop.py
+```
 
-任务进入终态后，`elapsed_seconds` 使用 `started_at` 到终态时间的差值。旧任务缺少 `started_at` 时使用创建时间兼容显示。
+### 方式二：Web 与 HTTP API 服务
 
-## 更新日志
-
-### 2026-10-23
-
-- 对话消息支持默认、极简和宫格三种样式；提示词支持 Markdown，宫格使用纯封面、hover 信息蒙版、省略提示词、快捷删除和任务取消。
-- 宫格历史逐张浮现；对话流与素材库改为原位 DOM 复用，加载和状态更新不再闪烁或跳滚动位置。
-- 新增回到最新位置按钮：宫格回到顶部，对话回到底部；宫格「回填到发送区」和消息样式切换都定位到最新内容。
-- 显示设置新增素材库开关（收起动画、宽屏宫格 6 列）和输入框样式（固定 / 浮动）；素材库与对话流滚动边界加入渐隐过渡。
-- 左上角品牌改为应用 Logo。
-- 自定义工作流支持字段、参考素材、结果节点、目标节点和 ComfyUI 同步；内置与同步工作流统一使用 `H3Studio_` 前缀。
-- 本地 ComfyUI 支持启动路径、私有环境、运行日志和退出清理。
-- 8 步 FL2VA / Ref2VA LoRA 升级到 v1.1 768p。
-
-### 2026-10-22
-
-- 界面按 Apple 风格重做，提供日间、夜间和跟随系统三种外观。
-- 运行日志移入顶部功能栏，支持队列角标和可拖动弹框。
-- 推理节点支持横幅卡片、新增/编辑弹窗、RunningHub 端点和自动调度排除。
-- Music3 输入区改为提示词与歌词左右分栏；视频超分改为独立入口。
-- 前端与后端错误信息支持中英文。
-
-### 2026-10-21：自定义工作流管理与参考图压缩
-
-- 内置预设与自定义工作流统一写入 `data/config.db`，新增工作流增删改、查询与同步接口。
-- 网页端新增工作流管理面板：上传 ComfyUI API 格式 JSON，配置通用字段与参考素材映射，选择结果节点，保存静态输入，指定目标节点和生成区显示。
-- 自定义工作流按任务快照执行；提交 `workflow_id` 后使用创建时保存的图、映射、版本和目标节点，调度只选择已同步且在线的节点。
-- 新增 `auto_compress_large_images` 设置，参考图片超过 1 MB 时在浏览器本地压缩后再上传。
-
-### 2026-10-02：数据库工作流配置（Beta）
-
-- 增加通过数据库保存 ComfyUI 工作流配置、工作流导入和节点同步接口。
-- 私密模式中的自定义工作流与 H3 NSFW 预设仅对有效授权码可见。
-
-### 2026-09-27：Android 远程客户端 Beta
-
-- 增加纯远程 Android APK，支持手机和平板布局；客户端不在设备上安装 Python、ComfyUI、节点或模型。
-- 增加首次启动服务器地址检测、可选 `H3_API_KEY`、WebView Cookie 认证、文件选择、结果下载和返回键处理。
-- 增加 `android/` Gradle 工程和 debug APK 产物，暂定为 Beta 版本。
-
-### 2026-09-23：视频超分与自动超分
-
-- 增加真人、动画、3D 三类图片和视频 2x、4x 超分，以及生成后自动超分。
-- 长视频按 GPU 空闲显存、输入分辨率和倍率自动切片，支持切片进度、checkpoint 恢复、合并和中间文件清理。
-- 将 ComfyUI 和 API 单文件上传上限调整为 2048 MB。
-
-### 2026-09-17：素材库、Agent 文档与界面交互
-
-- 增加 `asset_folders` 单层文件夹、旧任务迁移和 `folder_id` 归属；根目录只显示未分类本机任务，远端素材保持只读。
-- 增加新建、重命名、删除、批量移动和文件夹拖拽归类；删除文件夹前阻止进行中任务，确认后清理任务记录、参考文件、产物、sidecar、封面和日志。
-- 增加本地素材容量统计、30 天前视频清理预览、总大小展示和非本机素材删除保护。
-- 视频首帧封面落盘缓存；已完成产物支持用户重命名。
-- 增加 `/AGENT.md` 公共路由，返回 Markdown 并禁用缓存；将总体耗时改为从任务开始执行起计算。
-- 详情窗口改为无模糊浮动窗口，支持多开、独立拖拽、窗口置顶和默认收起的详情侧栏。
-
-### 2026-09-16：H3 SA、VDN H3 与部署包完善
-
-- 增加 H3 SA 两阶段采样、Latent 3D Upscaler、Sol-Attn 和 Context Loop。
-- 增加 VDN H3 的 8 步 DMD 与 9 至 50 步 B stage 自动选择。
-- 增加 checkpoint、断线恢复、任务重新提交和节点迁移。
-- 补充 VDN H3 节点包、工作流、模型清单和云 GPU 安装脚本。
-
-### 2026-08-19 至 2026-08-20：桌面应用与多端互联
-
-- 增加 macOS 和 Windows 桌面应用入口，以及 GitHub Actions 的双平台构建产物。
-- 增加设备配对、持久授权、授权撤销、远端任务代理和共享素材库。
-- 增加 `AGENT.md` 安装指南和固定版本节点包清单。
-
-### 2026-08-17：RunningHub 动态工作流
-
-- 支持 RunningHub 工作流和 AI App 资源地址解析。
-- 根据远端 schema 动态生成文本、数值、枚举、开关和媒体字段。
-- 保存工作流 schema、账户余额、当前任务和单次调用费用。
-
-### 2026-08-14：Music3 与多节点调度
-
-- 增加 Music3 INT8 工作流、曲风和歌词辅助接口。
-- 增加多 ComfyUI 节点配置、健康检查、容量和任务调度。
-- 增加 Music3 强制时长补丁、FLAC 输出和余额状态保存。
-
-### 2026-08-07 至 2026-08-13：基础服务与视频方案
-
-- 建立 FastAPI 服务、ComfyUI 引擎适配、任务队列和网页工作台。
-- 增加 FL2VA、Ref2VA、8 步 LoRA 和数字人工作流。
-- 增加驱动音频时长读取、视频产物回传和基础 API 文档。
-
-更新日志按时间倒序排列，同一天的所有改动合并为一条，当前状态截至 2026-10-23。Android APK 仍处于 Beta，尚未完成实机验证。
-
-## 生成方案
-
-- **内置 ComfyUI 工作流**：项目自带 FL2VA、Ref2VA、H3 SA、VDN-H3、数字人、H3 TTS、Music3、图片/视频超分等预设，开箱即用。
-- **自定义 ComfyUI 工作流**：导入任意 ComfyUI API 格式 JSON，配置字段、素材、比例/MP 和目标节点后使用。
-- **RunningHub 端点**：配置工作流或 AI App 地址后，由 RunningHub 执行，支持动态参数和余额/任务信息。
-
-## 快速开始
-
-### API 服务
+适合团队服务器、工作站常驻或配合浏览器及 AI Agent 调用：
 
 ```bash
 python3.11 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
 pip install -r requirements-api.txt
 
 export H3_ROOT="$PWD"
-export H3_COMFY_URL="http://127.0.0.1:8188"
 export H3_PORT=8193
 ./run.sh
 ```
 
-没有 ComfyUI 时可以使用测试引擎：
+启动后在浏览器打开 `http://127.0.0.1:8193`。若当前机器暂无 GPU，可使用内置测试引擎体验完整界面与接口流程：
 
 ```bash
 H3_FAKE_ENGINE=1 H3_ENGINE=fake ./run.sh
 ```
 
-### 桌面应用
+### 方式三：Android 远程客户端
 
-```bash
-python3 -m venv .venv-desktop
-. .venv-desktop/bin/activate
-pip install -r requirements-desktop.txt
-python scripts/run_desktop.py
-```
-
-指定远端 ComfyUI：
-
-```bash
-H3_DEFAULT_COMFY_URL=http://192.168.1.20:8188 \
-H3_DEFAULT_COMFY_NAME="远端 ComfyUI" \
-python scripts/run_desktop.py
-```
-
-桌面版可用 `python scripts/build_desktop.py` 打包（PyInstaller，Windows 生成 `dist/MiniMaxH3Studio` 目录，macOS 生成 `.app` / `.dmg`）。推送到 `main`、`beta` 或打 `v*` 标签时，[GitHub Actions](.github/workflows/build-desktop.yml) 会在 Windows 与 macOS 上构建并上传产物。
-
-### Android APK
-
-`android/` 是纯远程客户端，不在手机或平板上安装 Python、ComfyUI、节点或模型。安装 APK 后输入已运行的 MiniMax Studio 服务地址；应用会先检查 `/health`，再连接服务。ComfyUI 和 RunningHub 节点仍在 Studio 服务端配置，多端互联也由服务端管理。APK 生成界面固定使用 MiniMax H3 FL2VA FP8 和 8-step LoRA。
-
-内网服务可填写 `http://服务器IP:8193`，外网服务建议使用 HTTPS。服务根地址需要能直接打开 Studio 网页与 `/health` 接口。若服务设置了 `H3_API_KEY`，在 APK 连接页一并填写；未设置时留空。
-
-构建需要 JDK 17 和 Android SDK Platform 34：
+`android/` 为轻量原生移动客户端（不在手机端安装 Python 或模型权重）。编译需 JDK 17+ 与 Android SDK Platform 34：
 
 ```bash
 cd android
-bash gradlew assembleDebug
+sh ./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
 ```
 
-Windows 使用 `gradlew.bat assembleDebug`。可安装 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。该调试版 APK 可直接侧载；公开发布时应使用自己的签名密钥构建 release 版本。
+编译生成的安装包位于 `android/app/build/outputs/apk/debug/app-debug.apk`，侧载安装到手机或平板即可配合开启多端互联的桌面/服务端使用。
 
-### API 文档
+### 方式四：云 GPU 独立部署脚本
 
-服务启动后访问 `/docs` 查看 FastAPI 自动生成的 Swagger UI，`/openapi.json` 获取 OpenAPI 描述。API 参考不再在主文档中维护。
-
-## 节点包与安装资源
-
-固定版本节点包、补丁和 SHA-256 校验清单位于 [`comfyui_nodes/`](comfyui_nodes/)。ComfyUI 本体、节点包、工作流和模型由安装器统一部署。
-
-Linux 和 Windows PC 使用同一套安装逻辑及配套资源包。Linux 使用 Python 安装脚本和资源 ZIP；Windows 使用 PowerShell 脚本和资源 ZIP，BAT 文件提供双击入口。运行后输入目标 ComfyUI 目录，无需将安装文件迁移到目标目录。安装器会检查目标路径，复用有效的 ComfyUI 安装，或在空目录/新目录中安装 ComfyUI 本体，然后自动导入资源并下载匹配显存的模型。节点包、工作流、补丁和 Windows 所需的 Python 安装核心均在 ZIP 中，不会从 GitHub 下载安装脚本或项目资源。模型权重、PyTorch 和 Python 依赖仍需联网下载；安装器会测速 ModelScope、Hugging Face 和 HF-Mirror 后选择下载源。详见 [Agent ComfyUI 安装指南](AGENT_HOW_TO_INSTALL.md)。
-
-Linux 使用 Python 3.11 运行：
+如需在 Linux 云 GPU 服务器一次性部署独立 ComfyUI + API 服务或独立配置外部 ComfyUI 目录：
 
 ```bash
-python3.11 scripts/install_minimax_comfyui.py
+# 一键安装独立 ComfyUI 环境与节点包
+python3.11 scripts/install_minimax_comfyui.py --comfy-root /data/ComfyUI --model-profile auto --yes
+
+# 或部署完整 systemd 服务栈
+INSTALL_ROOT=/data/minimax-h3-stack PYTHON_BIN=python3.11 GPU_ID=0 bash scripts/install.sh
 ```
 
-Windows 安装 Python 3.11，将 `scripts/install_minimax_comfyui.ps1` 与 `scripts/MiniMaxH3-ComfyUI-Resources.zip` 放在同一目录；双击 `scripts/install_minimax_comfyui.bat` 可启动 PowerShell 入口，也可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install_minimax_comfyui.ps1`。PowerShell 从 ZIP 提取安装核心到临时目录运行，Windows 不需要单独放置 `.py` 文件。自动方案在 24 GB 级 NVIDIA GPU 上使用 H3 FL2VA 8 步模型；16 至 23 GB 显存时选择 Music3 INT8；更低显存或未检测到 NVIDIA GPU 时只安装兼容节点和工作流。Agent 可使用 `--comfy-root`、`--model-profile` 和 `--model-provider` 参数进行无交互部署。
+---
 
-## 部署
+## 完整使用手册
 
-安装脚本：
+### 第一步：选择访问身份与多账号隔离
 
-```bash
-INSTALL_ROOT=/data/minimax-h3-stack \
-PYTHON_BIN=python3.11 \
-GPU_ID=0 \
-MODEL_PROVIDER=modelscope \
-bash scripts/install.sh
+首次打开工作台时，系统会弹出**选择访问身份**窗口（后续也可随时点击右上角账户胶囊切换）：
+
+1. **注册 / 登录个人账户**：输入用户名与密码即可直接创建或登录本地账户（系统创建的第一个账户自动拥有**管理员**身份）。登录后：
+   - 工作台对话流、左侧素材库、文件夹与自定义工作流**仅显示当前账户创建的内容**。
+   - 每个已登录账户的生成产物与参考素材均处于独立隔离空间，其他账户与未登录访客均不可见，也不会通过多端互联对外共享。
+2. **不登录直接进入**：点击「不登录，直接进入」，工作台将处于公共无账号模式，**仅显示无账户归属的文件**，看不到任何已登录账户的私有内容。
+
+### 第二步：配置推理节点与内置 ComfyUI
+
+点击右上角工具栏的 **「管理推理节点」** 图标：
+
+1. **使用内置 ComfyUI（零配置）**：
+   - 默认的本地节点（`Built-in ComfyUI`）在不填写外部启动路径时会自动启用内置托管模式。
+   - 您可以点击节点卡片上的 **「一键准备环境」** 预先初始化，也可以**直接提交生成任务**——系统会在后台自动下载独立 Python 3.11、解压 `comfyui_nodes/` 核心与节点包、根据硬件安装 CUDA / MPS 版 PyTorch，并按当前工作流自动断点续传下载所需模型权重，全过程进度实时显示在任务卡片与运行日志中。
+2. **接管已有本地 ComfyUI 或连接远程 GPU**：
+   - 若本机已有现成 ComfyUI，编辑节点并在「本地启动路径」填入该 ComfyUI 根目录或 `main.py` 路径，即可在界面内一键启停并自动退出回收。
+   - 若有局域网或云端 ComfyUI 服务器，点击 **「+ 新增节点」** 填入 `http://服务器IP:8188` 即可加入多节点并发调度池。
+3. **接入 RunningHub 云端工作流**：
+   - 新增节点时将提供方切换为 `RunningHub`，填入 API Key 与官方工作流或 AI App 链接，保存后系统会自动拉取远端动态参数表单、账户余额与单次计费统计。
+
+### 第三步：视频、数字人与超分创作指南
+
+在底部创作输入栏中选择工作流预设、画幅比例、分辨率、时长与步数，输入提示词即可提交：
+
+1. **日常视频快速生成（推荐 4 步 / 8 步加速）**：
+   - **文生视频 / 首尾帧控制（FL2VA）**：不上传图片，或上传 1 张首帧（或首帧 + 尾帧 2 张图片），选择 `FL2VA · 8-step LoRA`（画质与速度均衡）或 `FL2VA · 4-step LoRA`（极速出片）。
+   - **多模态参考生成（Ref2VA）**：点击左侧回形针或直接拖拽最多 **9 张图片、3 段视频、3 段音频**到输入栏，点击 `@` 按钮可在提示词中精确插入 `<Picture 1>`、`<Video 1>`、`<Audio 1>` 引用标记，选择 `Ref2VA · 8-step LoRA` 或 `Ref2VA · 4-step LoRA`。
+2. **超长视频与高规格采样**：
+   - **H3 SA 长视频**：选择 `FL2VA · H3 SA` 或 `Ref2VA · H3 SA`，时长最高可设为 **300 秒**；超过 15 秒时引擎自动按合法帧网格分段推理、传递上下文潜变量并无缝裁切拼接。
+   - **VDN-H3 与双阶段放大**：`VDN-H3` 支持 8–50 步灵活采样（8 步自动启用 DMD 检查点）；`双采 · Sigma + 潜空间放大` 适合需要潜空间 3D 细节强化的参考图任务。
+3. **数字人音频驱动**：
+   - 选择 `数字人 · 音频驱动` 预设，上传 **1 张人物正面/半身图 + 1 段驱动语音音频**，视频时长将自动严格对齐驱动音频长度并锁定口型同步。
+4. **图片/视频超分与自动超分**：
+   - 可直接在预设中选择 `图片超分` / `视频超分`（支持真人 `real`、动漫 `anime`、三维 `3d` 的 `2x` / `4x` 放大），或在「设置 → 模型」中开启 **生成后自动超分**，也可在任意已完成视频详情中一键发起超分。
+5. **私密模式与 `10Eros-Max` 自动选档**：
+   - 点击左上角品牌图标或输入无痕授权码进入**私密模式**后，工作流列表会解锁 `10Eros-Max` 4 步私密工作流（同时支持 FL2VA 与 Ref2VA）。
+   - 在「设置 → 模型 → 私密模型规格」中默认保持 **自动判断** 即可：系统会按显存自动下载并加载 `bf16`（>=45 GiB）、`int8`（>=22 GiB）或 `w4a8-14gb`（14–16 GiB 显卡优化版），也可手动指定版本。私密任务不写入公共运行日志，到期自动销毁痕迹。
+
+### 第四步：导入与管理自定义 ComfyUI 工作流
+
+点击顶部工具栏 **「管理工作流」** 图标：
+
+1. 内置的 16 套 `H3Studio_` 预设支持一键开启或隐藏在底部发送区的显示状态。
+2. 点击右上角 **`+`** 按钮上传任意 ComfyUI **API 格式**（Save API Format）JSON 文件：
+   - 配置通用参数映射（`prompt`、`width`、`height`、`ratio`、`megapixels`、`duration`、`steps`、`seed` 等）。
+   - 配置参考素材绑定（支持固定输入映射，也支持 `ref_images` / `ref_videos` / `ref_audios` 动态槽位扩展）。
+   - 指定包含 `filename_prefix` 的结果输出节点与目标 ComfyUI 节点，保存后系统自动同步并做哈希一致性校验。
+
+### 第五步：多端互联与 Android 客户端自动连接
+
+当您有多台电脑（例如轻薄本 + 台式 GPU 主机）或希望在手机/平板上随时查看与提交任务时：
+
+1. **在宿主客户端开启多端互联**：
+   - 点击顶部工具栏 **「多端互联」**（钥匙图标），打开 **「开启互联」** 开关。
+   - 面板会自动识别并列出本机所有可用的 **局域网地址** 与 **Tailscale 虚拟局域网地址**（点击即可复制），同时显示每 30 秒自动刷新的 **6 位动态配对码**。
+2. **两台电脑 Studio 之间互联**：
+   - 在另一台电脑打开「多端互联」，右侧会自动扫描列出当前局域网或 Tailscale 内已开启互联的设备；点选目标设备并输入对方屏幕上的 6 位配对码即可建立双向连接。
+   - 连接后可直接在发送区调用对方的 GPU 推理节点执行生成，或在左侧素材库点击 **「互联共享素材」** 浏览与流式播放对方公共空间共享的产物。
+3. **Android 手机 / 平板连接与自动重连**：
+   - 确保手机与宿主电脑处于同一 Wi-Fi 局域网，或双方均已登录同一 **Tailscale** 局域网，且宿主电脑已开启**多端互联**。
+   - 首次在手机打开 App 时，列表会自动发现已开启互联的客户端，点击目标设备并输入电脑端显示的 **6 位配对码** 完成绑定。
+   - 配对成功后，后续每次打开或切回 Android App，只要局域网或 Tailscale 内检测到该客户端在线且保持多端互联开启，**App 将在 1 秒内自动完成直连**进入工作台；若电脑端关闭互联或点击「撤销访问」，手机端权限即刻失效退回连接页。
+
+### 第六步：素材库管理、分用户统计与缓存清理
+
+1. **文件夹归类与多窗口预览**：
+   - 左侧素材库支持新建单层文件夹、拖拽归类、批量移动、状态筛选与关键词搜索。
+   - 点击任意任务卡片可打开浮动详情窗（支持同时开启多个窗口对比、自由拖拽、重命名产物、一键回填参数或将生成结果直接作为下一轮参考输入）。
+2. **分用户占用查看与独立清理**：
+   - 点击左侧素材库顶部的 **「管理本地素材」** 文件夹图标，顶部 **「各账户产物占用与文件缓存」** 面板会实时列出每个注册账户及未登录公共空间的：
+     - 任务总数、**生成产物占用大小**（`data/outputs/`）与 **参考文件缓存占用大小**（`data/uploads/`）。
+   - 支持针对任意单个用户点击 **「清理缓存」**（仅释放上传参考缓存，保留生成视频）、**「清理产物」** 或 **「全部清理」**：
+     - 清理当前已登录账户自身或未归属公共文件只需二次确认。
+     - 清理其他账户的文件时，系统会要求输入**该目标账户的密码**或**管理员密码**验证通过后方可执行，防止误删他人成果。
+   - 下方同时提供按勾选批量删除本地产物及 **「清除 30 天前视频」** 预览清理工具。
+
+---
+
+## 内置工作流矩阵
+
+所有内置工作流位于 [`workflows/`](workflows/) 并以 `H3Studio_` 前缀命名，首次启动自动同步至 `data/config.db`：
+
+| 工作流文件 | 对应方案 | 说明 |
+|---|---|---|
+| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json` | FL2VA · 4-step LoRA | 首帧/首尾帧 4 步极速生成 |
+| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_api.json` | FL2VA · 8-step LoRA | 首帧/首尾帧 8 步默认均衡方案 |
+| `H3Studio_minimax_h3_fl2va_fp8_720p_15s_api.json` | 普通流 · 原生 H3 | FL2VA 原生 20 步基线采样 |
+| `H3Studio_minimax_h3_fl2va_fp8_sa_api.json` | FL2VA · H3 SA | Sol-Attn 二阶段高分精修与超长视频拼接 |
+| `H3Studio_minimax_h3_fl2va_vdn_api.json` | FL2VA · VDN-H3 | Video Delta Net 8–50 步采样 |
+| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json` | Ref2VA · 4-step LoRA | 多模态参考 4 步极速生成 |
+| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json` | Ref2VA · 8-step LoRA | 多模态参考 8 步均衡方案 |
+| `H3Studio_minimax_h3_ref2va_fp8_scaled_api.json` | Ref2VA · 原生 H3 | 多模态参考原生基线采样 |
+| `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` | Ref2VA · H3 SA | 多模态参考 Sol-Attn 高分与长视频方案 |
+| `H3Studio_minimax_h3_ref2va_vdn_api.json` | Ref2VA · VDN-H3 | 多模态参考 Video Delta Net 采样 |
+| `H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json` | 双采 · Sigma + 潜空间放大 | 双阶段采样结合 3D Latent Upscaler |
+| `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` | 数字人 · 音频驱动 | 单张人像 + 驱动音频口型同步视频 |
+| `H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json` | 私密模式 FL2VA · `10Eros-Max` | 仅无痕模式可见，4 步 `10Eros-Max` 首尾帧生成 |
+| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | 私密模式 Ref2VA · `10Eros-Max` | 仅无痕模式可见，4 步 `10Eros-Max` 多参考生成 |
+| `H3Studio_comfy_upscale_image_api.json` | 图片超分 | 真人 / 动漫 / 3D 图片 `2x`、`4x` 超分辨率 |
+| `H3Studio_comfy_upscale_video_api.json` | 视频超分 | 真人 / 动漫 / 3D 视频自适应切片 `2x`、`4x` 超分 |
+
+---
+
+## 系统架构与数据目录
+
+```mermaid
+flowchart LR
+    A["Web / 桌面 / Android / Agent"] --> B["身份与配对边界校验"]
+    B --> C["FastAPI 任务与多账号空间隔离"]
+    C --> D["JobStore 持久化队列"]
+    D --> E{"节点与环境调度"}
+    E --> F["内置 ComfyUI 自动部署 + 按需模型下载"]
+    E --> G["外部 / 互联代理 ComfyUI"]
+    E --> H["RunningHub 云端工作流"]
+    F --> I["Checkpoint 恢复 · SSE 实时进度 · 首帧封面"]
+    G --> I
+    H --> I
+    I --> J["分账户素材库 · 互联共享 · 分用户缓存清理"]
 ```
 
-常用环境变量：
+运行时所有用户配置、内置环境与生成文件均集中保存在 `data/` 目录（升级代码时保留 `data/` 即可完整继承账户、配置与历史素材）：
 
-| 变量 | 作用 |
+| 路径 | 存储内容 |
 |---|---|
-| `INSTALL_ROOT` | ComfyUI、API 和模型根目录 |
-| `PYTHON_BIN` | API 和 ComfyUI 使用的 Python |
-| `GPU_ID` | ComfyUI 使用的 GPU 编号 |
-| `MODEL_PROVIDER` | `modelscope` 或 `huggingface` |
-| `COMFY_PORT` | ComfyUI 端口，默认 8188 |
-| `API_PORT` | API 端口，默认 8193 |
-| `SKIP_MODELS` | 已有模型且校验通过时跳过下载 |
-| `START_SERVICES` | 安装后启动服务 |
-| `DRY_RUN` | 只打印安装计划 |
+| `data/config.db` | 用户账户与会话、推理节点、各账户文件夹、工作流配置、通用设置及互联设备凭证 |
+| `data/builtin-comfyui/` | 按需自动初始化的内置 ComfyUI 核心、独立 Python 3.11 环境、自定义节点与模型目录 |
+| `data/jobs/` | 任务状态 JSON（含账户归属 `owner_user_id`）、运行日志与远端恢复 Checkpoint |
+| `data/uploads/` | 各任务上传的参考图片、视频与音频缓存（支持在素材管理中按用户一键清理释放） |
+| `data/outputs/` | 生成视频/图片产物、元数据 Sidecar 与视频首帧预览封面 |
+| `data/local-comfy/` | 托管本地 ComfyUI 进程的滚动运行日志 |
 
-部署文档见 [云 GPU 部署](docs/DEPLOYMENT.md)。运行维护、任务恢复和备份规则见 [运行维护](docs/OPERATIONS.md)。
+### 项目目录结构
 
-## 验证
+```text
+app/                  FastAPI 主服务、多账号鉴权、内置 ComfyUI 引导、按需模型下载、多端互联与推理引擎
+static/               中英文响应式前端界面与 Apple / Aurora 主题样式系统
+workflows/            H3Studio_ 前缀的 16 套内置 ComfyUI API 工作流
+comfyui_nodes/        内置固定版本 ComfyUI 核心与自定义节点压缩包及 SHA-256 清单
+android/              支持 LAN / Tailscale 自动发现与配对码直连的 Android 客户端工程
+scripts/              桌面端启动/打包、独立 ComfyUI 安装器、云端部署与演示数据脚本
+docs/                 部署、运维、模型清单、工作流细节文档与界面运行截图
+version/beta/         封存的 Beta 阶段历史 README、AGENT.md 及配套归档文档
+tests/                API 契约、多账号隔离、多端互联、内置 ComfyUI 与工作流全量测试
+AGENT.md              面向 AI Agent 的接口调用约定与 Skill 构建规范（运行后可通过 /AGENT.md 访问）
+```
+
+### 开发者与测试验证
+
+服务启动后可访问 `/docs` 查看交互式 Swagger API 文档，访问 `/openapi.json` 获取机器可读接口定义，访问 `/AGENT.md` 获取 AI Agent 调用规范。本地回归测试命令：
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py'
+python3 -m py_compile app/*.py desktop.py scripts/*.py
 node --check static/app.js
-python3 -m py_compile app/main.py app/jobs.py
 git diff --check
 ```
 
-部署目录验证：
+---
 
-```bash
-INSTALL_ROOT=/data/minimax-h3-stack bash scripts/verify_install.sh
-```
+## 版本与历史归档
 
-## 项目结构
+- **当前正式版本**：`1.0.0`（对应 `main` 分支，`GET /health` 返回 `"version": "1.0.0"`）。
+- **Beta 历史分支与封存文档**：
+  - `1.0.0` 升级前的线上 Beta 版本完整源码已保存在 Git `beta` 分支。
+  - Beta 阶段的原版说明文档与相关参考文件已完整封存于仓库 [`version/beta/`](version/beta/) 子目录：
+    - [Beta 版 README（中文）](version/beta/README.md) · [Beta README (English)](version/beta/README.en.md)
+    - [Beta 版 AGENT.md](version/beta/AGENT.md) · [Beta 版 AGENT_HOW_TO_INSTALL.md](version/beta/AGENT_HOW_TO_INSTALL.md)
+    - [Beta 版配套技术文档与历史截图（`version/beta/docs/`）](version/beta/docs/)
 
-```text
-app/                  FastAPI、任务队列、工作流配置、节点调度、本地 ComfyUI 托管和推理客户端
-static/               中英文响应式网页
-workflows/            H3Studio_ 前缀的内置 API 工作流
-comfyui_nodes/        固定版本节点源码包和校验清单
-scripts/              安装、下载、验证、桌面打包和生成测试
-android/              纯远程 Android 客户端（Beta）
-deploy/               systemd 服务模板
-patches/              ComfyUI 兼容补丁
-docs/                 部署、模型、工作流和运维文档
-data/                 SQLite 配置、任务状态、上传素材和产物
-tests/                API 契约、工作流和桌面功能测试
-AGENT.md              AI Agent 接口调用和 Skill 创建指南
-AGENT_HOW_TO_INSTALL.md  ComfyUI 与节点包安装指南
-```
+## 延伸阅读与参考文档
 
-## 文档
-
-- [云 GPU 部署](docs/DEPLOYMENT.md)
-- [运行维护](docs/OPERATIONS.md)
-- [模型清单](docs/MODELS.md)
-- [工作流清单](docs/WORKFLOWS.md)
-- API：服务启动后访问 `/docs`
-- [桌面应用](docs/DESKTOP.md)
-- [ComfyUI 节点包](comfyui_nodes/README.md)
-- [AI Agent 指南](AGENT.md)
-- [安全说明](SECURITY.md)
-- [第三方项目与许可](THIRD_PARTY_NOTICES.md)
+- [AI Agent 接入与 Skill 规范](AGENT.md)
+- [独立 ComfyUI 与云端节点安装指南](AGENT_HOW_TO_INSTALL.md)
+- [云 GPU 部署指南](docs/DEPLOYMENT.md) · [运行与维护手册](docs/OPERATIONS.md) · [桌面应用说明](docs/DESKTOP.md)
+- [模型清单与校验摘要](docs/MODELS.md) · [工作流节点说明](docs/WORKFLOWS.md) · [ComfyUI 节点包清单](comfyui_nodes/README.md)
+- [安全说明](SECURITY.md) · [第三方开源项目与许可](THIRD_PARTY_NOTICES.md)

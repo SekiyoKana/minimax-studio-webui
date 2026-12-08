@@ -19,18 +19,19 @@ from .nodes import ComfyNodeConfig
 
 PRESETS: tuple[dict[str, Any], ...] = (
     {"id": "preset-fl2va-native", "name": "普通流 · 原生 H3", "name_en": "Native H3", "description": "FL2VA 原生采样，适用于常规文生视频任务。", "description_en": "Native FL2VA sampling for standard text-to-video generation.", "model_variant": "fl2va-fp8", "execution_mode": "native", "workflow_file": "H3Studio_minimax_h3_fl2va_fp8_720p_15s_api.json"},
+    {"id": "preset-fl2va-turbo-4step", "name": "FL2VA · 4-step LoRA", "name_en": "FL2VA · 4-step LoRA", "description": "使用 4 步 LoRA 极速生成 FL2VA 视频。", "description_en": "Ultra-fast FL2VA video generation with a 4-step LoRA.", "model_variant": "fl2va-fp8", "execution_mode": "turbo-lora", "workflow_file": "H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json"},
     {"id": "preset-fl2va-turbo", "name": "FL2VA · 8-step LoRA", "name_en": "FL2VA · 8-step LoRA", "description": "使用 8 步 LoRA 加速 FL2VA 视频生成。", "description_en": "Accelerated FL2VA video generation with an 8-step LoRA.", "model_variant": "fl2va-fp8", "execution_mode": "turbo-lora", "workflow_file": "H3Studio_minimax_h3_fl2va_fp8_turbo_lora_api.json"},
     {"id": "preset-ref2va-native", "name": "Ref2VA · 原生 H3", "name_en": "Ref2VA · Native H3", "description": "使用多模态参考素材进行原生 Ref2VA 视频生成。", "description_en": "Native Ref2VA video generation with multimodal references.", "model_variant": "ref2va-fp8", "execution_mode": "native", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_scaled_api.json"},
+    {"id": "preset-ref2va-turbo-4step", "name": "Ref2VA · 4-step LoRA", "name_en": "Ref2VA · 4-step LoRA", "description": "使用多模态参考素材和 4 步 LoRA 极速生成。", "description_en": "Ultra-fast multimodal Ref2VA generation with a 4-step LoRA.", "model_variant": "ref2va-fp8", "execution_mode": "turbo-lora", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json"},
     {"id": "preset-ref2va-turbo", "name": "Ref2VA · 8-step LoRA", "name_en": "Ref2VA · 8-step LoRA", "description": "使用多模态参考素材和 8 步 LoRA 加速生成。", "description_en": "Accelerated multimodal Ref2VA generation with an 8-step LoRA.", "model_variant": "ref2va-fp8", "execution_mode": "turbo-lora", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json"},
     {"id": "preset-ref2va-dual", "name": "双采 · Sigma + 潜空间放大", "name_en": "Dual sampling · Sigma + latent upscale", "description": "采用 Sigma 双阶段采样并在潜空间放大画面。", "description_en": "Uses two-stage Sigma sampling with latent-space upscaling.", "model_variant": "ref2va-fp8", "execution_mode": "dual-sampling", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json"},
     {"id": "preset-fl2va-h3-sa", "name": "FL2VA · H3 SA", "name_en": "FL2VA · H3 SA", "description": "使用 Sol-Attn 加速参数执行 FL2VA 视频生成。", "description_en": "FL2VA video generation using Sol-Attn acceleration settings.", "model_variant": "fl2va-fp8", "execution_mode": "h3-sa", "workflow_file": "H3Studio_minimax_h3_fl2va_fp8_sa_api.json"},
     {"id": "preset-ref2va-h3-sa", "name": "Ref2VA · H3 SA", "name_en": "Ref2VA · H3 SA", "description": "使用参考素材和 Sol-Attn 加速参数执行生成。", "description_en": "Reference-guided generation using Sol-Attn acceleration settings.", "model_variant": "ref2va-fp8", "execution_mode": "h3-sa", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_sa_api.json"},
     {"id": "preset-fl2va-vdn", "name": "FL2VA · VDN-H3", "name_en": "FL2VA · VDN-H3", "description": "使用 Video Delta Net 采样器执行 FL2VA 视频生成。", "description_en": "FL2VA video generation using the Video Delta Net sampler.", "model_variant": "fl2va-fp8", "execution_mode": "vdn-h3", "workflow_file": "H3Studio_minimax_h3_fl2va_vdn_api.json"},
     {"id": "preset-ref2va-vdn", "name": "Ref2VA · VDN-H3", "name_en": "Ref2VA · VDN-H3", "description": "使用参考素材和 Video Delta Net 采样器执行生成。", "description_en": "Reference-guided generation using the Video Delta Net sampler.", "model_variant": "ref2va-fp8", "execution_mode": "vdn-h3", "workflow_file": "H3Studio_minimax_h3_ref2va_vdn_api.json"},
-    {"id": "preset-ref2va-nsfw", "name": "H3 NSFW · NaughtyTimes LoRA", "name_en": "H3 NSFW · NaughtyTimes LoRA", "description": "使用 NaughtyTimes LoRA，仅在私密模式中显示和运行。", "description_en": "Uses the NaughtyTimes LoRA and runs only in private mode.", "model_variant": "ref2va-fp8", "execution_mode": "h3-nsfw", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json", "visible": True, "incognito_only": True},
+    {"id": "preset-fl2va-nsfw", "name": "10Eros-Max · FL2VA 4-step", "name_en": "10Eros-Max · FL2VA 4-step", "description": "使用 10Eros-Max Turbo Hybrid 4 步首尾帧工作流（按显存配置自动选型并按需下载，仅限私密模式）。", "description_en": "4-step FL2VA workflow powered by 10Eros-Max Turbo Hybrid (auto-selected by VRAM and downloaded on demand; private mode only).", "model_variant": "fl2va-fp8", "execution_mode": "h3-nsfw", "workflow_file": "H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json", "visible": True, "incognito_only": True},
+    {"id": "preset-ref2va-nsfw", "name": "10Eros-Max · Ref2VA 4-step", "name_en": "10Eros-Max · Ref2VA 4-step", "description": "使用 10Eros-Max Turbo Hybrid 4 步多参考工作流（按显存配置自动选型并按需下载，仅限私密模式）。", "description_en": "4-step Ref2VA workflow powered by 10Eros-Max Turbo Hybrid (auto-selected by VRAM and downloaded on demand; private mode only).", "model_variant": "ref2va-fp8", "execution_mode": "h3-nsfw", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json", "visible": True, "incognito_only": True},
     {"id": "preset-digital-human", "name": "数字人 · 音频驱动", "name_en": "Digital human · Audio-driven", "description": "根据人物图像和驱动音频生成数字人视频。", "description_en": "Generates a digital-human video from a portrait and driving audio.", "model_variant": "ref2va-fp8", "execution_mode": "digital-human", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json"},
-    {"id": "preset-tts", "name": "H3 TTS · 人物语音", "name_en": "H3 TTS · Voice", "description": "根据文本生成 H3 人物语音音频。", "description_en": "Generates H3 character-voice audio from text.", "model_variant": "ref2va-fp8", "execution_mode": "tts", "workflow_file": "H3Studio_minimax_h3_ref2va_fp8_tts_api.json", "media_type": "audio"},
-    {"id": "preset-music3", "name": "Music3 INT8", "name_en": "Music3 INT8", "description": "根据风格提示词和歌词生成 Music3 音频。", "description_en": "Generates Music3 audio from a style prompt and lyrics.", "model_variant": "music3-int8", "execution_mode": "music3", "workflow_file": "H3Studio_minimax_music3_int8_api.json", "media_type": "audio"},
     {"id": "preset-upscale-image", "name": "图片超分", "name_en": "Image upscale", "description": "提升输入图片的分辨率与细节。", "description_en": "Increases the resolution and detail of an input image.", "model_variant": "fl2va-fp8", "execution_mode": "native", "workflow_file": "H3Studio_comfy_upscale_image_api.json", "media_type": "image", "task_type": "upscale"},
     {"id": "preset-upscale-video", "name": "视频超分", "name_en": "Video upscale", "description": "提升输入视频的分辨率与画面细节。", "description_en": "Increases the resolution and visual detail of an input video.", "model_variant": "fl2va-fp8", "execution_mode": "native", "workflow_file": "H3Studio_comfy_upscale_video_api.json", "media_type": "video", "task_type": "upscale"},
 )
@@ -39,8 +40,8 @@ PRESETS: tuple[dict[str, Any], ...] = (
 # Jobs already created keep their workflow_snapshot, so history and regenerate
 # still work after the preset rows disappear.
 RETIRED_PRESET_IDS: tuple[str, ...] = (
-    "preset-fl2va-turbo-4step",
-    "preset-ref2va-turbo-4step",
+    "preset-tts",
+    "preset-music3",
 )
 
 FIELD_NAMES = {"prompt", "lyrics", "width", "height", "duration", "num_frames", "steps", "seed"}
@@ -292,6 +293,10 @@ class WorkflowRegistry:
                     "UPDATE workflow_configs SET incognito_only = 1, visible_in_composer = 1 "
                     "WHERE id = 'preset-ref2va-nsfw' AND source = 'preset'"
                 )
+            if "owner_user_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE workflow_configs ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+                )
 
     def _seed_presets(self) -> None:
         now = utc_now()
@@ -383,7 +388,7 @@ class WorkflowRegistry:
             row = connection.execute("SELECT * FROM workflow_configs WHERE id = ?", (workflow_id,)).fetchone()
         return self._decode(row) if row else None
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self, owner_user_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock, self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM workflow_configs ORDER BY source, name COLLATE NOCASE, id"
@@ -398,6 +403,12 @@ class WorkflowRegistry:
         result = []
         for row in rows:
             item = self._decode(row)
+            if (
+                owner_user_id is not None
+                and item.get("source") == "custom"
+                and str(item.get("owner_user_id") or "") != owner_user_id
+            ):
+                continue
             item.pop("workflow_json", None)
             item["sync"] = sync_by_workflow.get(item["id"], [])
             result.append(item)
@@ -410,20 +421,22 @@ class WorkflowRegistry:
         visible: bool,
         *,
         incognito_only: bool = False,
+        owner_user_id: str = "",
     ) -> dict[str, Any]:
         workflow_id = f"wf-{secrets.token_hex(8)}"
         now = utc_now()
         with self._lock, self._connect() as connection:
             connection.execute(
                 "INSERT INTO workflow_configs "
-                "(id, name, description, source, incognito_only, workflow_json, field_mappings, reference_mappings, static_inputs, "
+                "(id, name, description, source, incognito_only, owner_user_id, workflow_json, field_mappings, reference_mappings, static_inputs, "
                 "result_node_id, media_type, target_node_ids, visible_in_composer, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'custom', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, 'custom', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     workflow_id,
                     config["name"],
                     config.get("description", ""),
                     int(incognito_only),
+                    owner_user_id,
                     serialize_json(config["workflow_json"]),
                     serialize_json(config["field_mappings"]),
                     serialize_json(config["reference_mappings"]),
@@ -499,10 +512,34 @@ class WorkflowRegistry:
             connection.execute("DELETE FROM workflow_configs WHERE id = ?", (workflow_id,))
         return True
 
-    def preset_for(self, model_variant: str, execution_mode: str, task_type: str = "generation") -> dict[str, Any] | None:
+    def preset_for(
+        self,
+        model_variant: str,
+        execution_mode: str,
+        task_type: str = "generation",
+        steps: int | None = None,
+    ) -> dict[str, Any] | None:
         if task_type == "upscale":
             return None
-        preset = next((item for item in PRESETS if item.get("model_variant") == model_variant and item.get("execution_mode") == execution_mode and item.get("task_type", "generation") == "generation"), None)
+        if execution_mode == "turbo-lora":
+            target_id = (
+                f"preset-{'ref2va' if model_variant == 'ref2va-fp8' else 'fl2va'}-turbo-4step"
+                if steps == 4
+                else f"preset-{'ref2va' if model_variant == 'ref2va-fp8' else 'fl2va'}-turbo"
+            )
+            matched = self.get(target_id)
+            if matched:
+                return matched
+        preset = next(
+            (
+                item
+                for item in PRESETS
+                if item.get("model_variant") == model_variant
+                and item.get("execution_mode") == execution_mode
+                and item.get("task_type", "generation") == "generation"
+            ),
+            None,
+        )
         return self.get(preset["id"]) if preset else None
 
     def set_sync(self, workflow_id: str, node_id: str, *, status: str, remote_filename: str = "", sha256: str = "", error: str = "", synced_at: str | None = None) -> dict[str, Any]:

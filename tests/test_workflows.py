@@ -143,9 +143,13 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             database = Path(temp) / "config.db"
             registry = WorkflowRegistry(database, Path(__file__).parents[1] / "workflows")
-            self.assertEqual(len(registry.list()), 15)
-            self.assertIsNone(registry.get("preset-fl2va-turbo-4step"))
-            self.assertIsNone(registry.get("preset-ref2va-turbo-4step"))
+            self.assertEqual(len(registry.list()), 16)
+            self.assertIsNotNone(registry.get("preset-fl2va-turbo-4step"))
+            self.assertIsNotNone(registry.get("preset-ref2va-turbo-4step"))
+            self.assertIsNotNone(registry.get("preset-fl2va-nsfw"))
+            self.assertIsNotNone(registry.get("preset-ref2va-nsfw"))
+            self.assertIsNone(registry.get("preset-tts"))
+            self.assertIsNone(registry.get("preset-music3"))
             created = registry.create(
                 validate_workflow_config(
                     name="自定义工作流",

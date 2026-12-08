@@ -90,12 +90,14 @@ model_variant=fl2va-fp8   # 或 ref2va-fp8
 
 MiniMax H3 Studio 提供统一的 Web 与 HTTP API，用于：
 
-- 通过 ComfyUI 节点生成 MiniMax H3 视频和 Music3 音频。
+- 通过 ComfyUI 节点（含按需自动初始化的内置 ComfyUI）生成 MiniMax H3 联合音视频与数字人视频。
+- 按需自动测速、断点续传下载工作流所需的模型权重（含普通 4/8 步 LoRA 与私密模式 `10Eros-Max` 多档位权重）。
 - 通过 RunningHub 工作流执行动态参数任务。
+- 提供多账号登录与内容空间隔离，以及分用户产物与参考缓存清理。
 - 上传图片、视频、音频和工作流文件作为参考素材。
 - 保存任务记录、参考文件、生成产物、视频首帧封面和运行日志。
-- 使用单层文件夹管理本机生成任务和产物。
-- 通过多端互联访问授权设备的任务、素材和推理节点。
+- 使用单层文件夹管理当前身份下的本机生成任务和产物。
+- 通过局域网与 Tailscale 自动发现及 6 位动态配对码连接其他 Studio 设备与 Android 客户端。
 
 服务由 FastAPI 应用、任务存储、任务调度器、推理引擎适配器和 SQLite 本地状态存储组成：
 
@@ -134,7 +136,9 @@ Authorization: Bearer YOUR_H3_API_KEY
 
 无痕（私密）接口额外要求请求头 `X-H3-Incognito-Code`。授权码由用户在客户端输入，可通过 `POST /api/v1/incognito/authorize` 校验；无痕任务的生成请求必须同时设置 `incognito=true`，且不进入文件夹系统。授权码只放在请求头，不要写入日志、URL 或产物。
 
-多端互联的内部接口使用设备级 Bearer 令牌。`/api/v1/peering/pair`、`/api/v1/peering/revoke`、`/api/v1/peering/export/*` 和 `/api/v1/peering/proxy/*` 不使用服务级 API Key，调用时必须遵循互联接口的设备令牌规则。
+多端互联的内部接口使用设备级 Bearer 令牌（或移动端配对后签发的 `h3_peer_token` Cookie）。`/api/v1/peering/discover`、`/api/v1/peering/pair`、`/api/v1/peering/pair-client`、`/api/v1/peering/revoke`、`/api/v1/peering/export/*` 和 `/api/v1/peering/proxy/*` 不使用服务级 API Key，调用时必须遵循互联接口的设备令牌与 `sharing_enabled` 开关规则。
+
+多账号会话通过 `POST /api/v1/accounts/register`、`POST /api/v1/accounts/login`、`POST /api/v1/accounts/logout` 与 `GET /api/v1/accounts/session` 管理，支持 `h3_user_session` Cookie 或 `X-H3-User-Token` 请求头。已登录会话仅能读写当前账户下的任务、文件夹与自定义工作流；未携带账户会话时仅访问无账户归属（`owner_user_id == ""`）的公共空间资源。
 
 错误响应统一为 JSON：
 
@@ -178,7 +182,10 @@ curl -H "Authorization: Bearer $H3_API_KEY" "$BASE_URL/api/v1/comfy/nodes"
 
 `/api/v1/comfy/nodes` 返回节点配置和运行状态。节点提供方为 `comfyui` 或 `runninghub`。创建和修改节点需要管理员级别的服务访问权限，RunningHub 节点还需要 `api_key` 和 `workflow_url`。查询节点时不会返回密钥内容，只返回 `has_api_key`。
 
-开启设置中的实验性功能 `bind_local_comfyui` 后，本机 ComfyUI 节点可用 `POST /api/v1/comfy/nodes/{node_id}/local-comfy/start` 与 `/stop` 由服务托管启动和关闭，节点响应携带 `takeover` 和 `local_runtime`；节点编辑接口可传 `launch_path` 指定 ComfyUI 目录或 `main.py`。应用退出（含窗口关闭）时由 `LocalComfySupervisor.shutdown()` 结束本应用启动的进程，Windows 下另用 kill-on-close Job 对象兜底强制退出场景。详见 `docs/API.md` 的「本地 ComfyUI 接管（实验性）」。
+开启设置中的 `bind_local_comfyui`（1.0.0 默认开启）后，本机 ComfyUI 节点支持内置自动部署与进程接管：
+- 当节点 `launch_path` 留空时，服务自动使用内置 ComfyUI（`data/builtin-comfyui/ComfyUI`），可通过 `GET /api/v1/builtin-comfy/status` 查询环境就绪度，或通过 `POST /api/v1/builtin-comfy/prepare`（以及首次提交本地任务时自动触发）准备独立 Python 3.11、核心节点与平台匹配的 PyTorch 环境。
+- 模型权重按需管理接口：`GET /api/v1/models`、`POST /api/v1/models/{model_id}/download`、`DELETE /api/v1/models/{model_id}`；提交本地任务前也会自动按当前硬件显存和工作流依赖补齐缺失模型。
+- 进程启停接口：`POST /api/v1/comfy/nodes/{node_id}/local-comfy/start` 与 `/stop`，节点响应携带 `takeover` 和 `local_runtime`；应用退出时由 `LocalComfySupervisor.shutdown()` 自动结束本应用启动的进程。
 
 创建 ComfyUI 节点：
 
@@ -219,7 +226,7 @@ POST   /api/v1/workflows/{workflow_id}/sync
 
 自定义工作流通过 `POST /api/v1/workflows` 创建，`workflow_json` 必须是 ComfyUI API 格式（编辑器 UI 格式不能直接使用），并按需提供 `field_mappings`、`reference_mappings`、`static_inputs`、`result_node_id`、`media_type`、`target_node_ids` 和 `visible_in_composer`。`field_mappings` 支持 `prompt`、`lyrics`、`width`、`height`、`duration`、`num_frames`、`steps` 和 `seed`。
 
-在私密模式中创建的自定义工作流及 H3 NSFW · NaughtyTimes LoRA 预设仅对携带有效 `X-H3-Incognito-Code` 请求头的工作流接口可见或可操作。提交私密工作流任务还必须设置 `incognito=true`；普通模式不能提交或重新生成私密工作流任务。
+在私密模式中创建的自定义工作流及 `10Eros-Max` 4 步预设（`preset-fl2va-nsfw`、`preset-ref2va-nsfw`）仅对携带有效 `X-H3-Incognito-Code` 请求头的接口可见或可操作。提交私密工作流任务还必须设置 `incognito=true`；普通模式不能提交或重新生成私密工作流任务。
 
 自定义工作流执行必须提交 `workflow_id`，并将 `comfy_node` 指定为已同步的目标 ComfyUI 节点，或使用 `auto` 让调度器从已同步且在线的目标节点中选择。运行任务使用创建时保存的工作流快照。省略 `workflow_id` 时继续使用 `model_variant` 与 `execution_mode` 的原有请求方式。
 
@@ -254,17 +261,20 @@ curl -X POST "$BASE_URL/api/v1/generations" \
   -F 'folder_id=FOLDER_ID'
 ```
 
-Music3 音频请求示例：
+数字人音频驱动请求示例：
 
 ```bash
 curl -X POST "$BASE_URL/api/v1/generations" \
   -H "Authorization: Bearer $H3_API_KEY" \
-  -F 'prompt=Mandarin synth-pop, 112 BPM, bright female vocal, analog bass, wide chorus.' \
-  -F $'lyrics=[Verse]\n城市灯光落在雨里\n\n[Chorus]\n和我一起奔向清晨' \
-  -F 'model_variant=music3-int8' \
-  -F 'execution_mode=music3' \
-  -F 'duration=60' \
-  -F 'steps=30'
+  -F 'prompt=人物面对镜头自然微笑讲话，固定机位柔光照明。' \
+  -F 'reference_manifest=[{"type":"image"},{"type":"audio"}]' \
+  -F 'references=@portrait.png;type=image/png' \
+  -F 'references=@speech.wav;type=audio/wav' \
+  -F 'model_variant=ref2va-fp8' \
+  -F 'execution_mode=digital-human' \
+  -F 'width=864' \
+  -F 'height=480' \
+  -F 'steps=20'
 ```
 
 主要表单字段：
@@ -274,11 +284,11 @@ curl -X POST "$BASE_URL/api/v1/generations" \
 | `prompt` | string | 生成提示词或 RunningHub 主文本字段 |
 | `reference_manifest` | JSON array | 按上传顺序描述参考素材，例如 `[{"type":"image"}]` |
 | `references` | file[] | 与 manifest 数量和顺序一致的上传文件 |
-| `model_variant` | enum | `fl2va-fp8`、`ref2va-fp8`、`music3-int8` |
-| `execution_mode` | enum | `native`、`turbo-lora`、`dual-sampling`、`h3-sa`、`vdn-h3`、`h3-nsfw`、`digital-human`、`tts`、`music3` |
+| `model_variant` | enum | `fl2va-fp8`、`ref2va-fp8` |
+| `execution_mode` | enum | `native`、`turbo-lora`、`dual-sampling`、`h3-sa`、`vdn-h3`、`h3-nsfw`、`digital-human` |
 | `workflow_id` | string | 可选的内置预设或自定义工作流 ID；指定后按该工作流配置执行 |
-| `width`、`height` | integer | 视频分辨率；TTS 会固定为 `32 × 32` |
-| `duration` | number | 视频或音频时长；数字人模式使用驱动音频实际时长 |
+| `width`、`height` | integer | 视频分辨率（32 的倍数，不低于 `352 × 352`） |
+| `duration` | number | 视频时长；数字人模式使用驱动音频实际时长 |
 | `steps` | integer | 采样步数，具体范围由执行方案决定 |
 | `seed` | integer | `0` 到 `2^31 - 1`，省略时由服务随机生成 |
 | `title` | string | 任务显示名称，最多 120 个字符 |
@@ -295,21 +305,19 @@ curl -X POST "$BASE_URL/api/v1/generations" \
 |---|---|
 | 通用 | 宽高必须是 32 的倍数，且不低于 `352 × 352` |
 | 通用 | 采样步数范围 `4–50` |
-| `turbo-lora` | 默认视频方案，使用 8 步并根据参考素材选择 FL2VA 或 Ref2VA |
+| `turbo-lora` | 默认视频加速方案，支持 `steps=8`（默认）与 `steps=4` 极速流，根据参考素材选择 FL2VA 或 Ref2VA |
 | `native` | 原生 H3 20 步基线；时长 1–15 秒 |
-| `h3-sa` | 固定 8 步，时长 1–300 秒，用于高分辨率二阶段精修或长视频 |
+| `h3-sa` | 固定 8 步，时长 1–300 秒，用于高分辨率二阶段精修或长视频自动拼接 |
 | `vdn-h3` | 步数 8–50；8 步时使用 DMD 检查点 |
 | `dual-sampling` | 仅 `ref2va-fp8`，至少一张图片参考，时长 1–15 秒 |
 | `digital-human` | 固定 20 步，需 1 张人物图片 + 1 段驱动音频 |
-| `tts` | 固定 `32 × 32`，时长 1–15 秒，最多 3 段音频参考 |
-| `music3` | 固定 30 步，时长 1–300 秒 |
-| `h3-nsfw` | 仅无痕模式（`incognito=true` + 有效授权码），仅 `ref2va-fp8` |
+| `h3-nsfw` | 仅无痕模式（`incognito=true` + 有效授权码），支持 `fl2va-fp8` 与 `ref2va-fp8` 4 步 `10Eros-Max` 主模型 |
 
-选型参考：需要原生 20 步基线选 `native`；需要高分辨率二阶段精修或 15 秒以上长视频选 `h3-sa`；需要 8–50 步 VDN 选 `vdn-h3`；需要双阶段采样与 Latent 3D 放大选 `dual-sampling`；输入人物图片 + 驱动音频选 `digital-human`；只要人物语音 FLAC 选 `tts`；要 Music3 音乐 FLAC 选 `music3`。
+选型参考：日常生成优先选 `turbo-lora`（8 步均衡或 4 步极速）；需要原生 20 步基线选 `native`；需要高分辨率二阶段精修或 15 秒以上长视频选 `h3-sa`；需要 8–50 步 VDN 选 `vdn-h3`；需要双阶段采样与 Latent 3D 放大选 `dual-sampling`；输入人物图片 + 驱动音频选 `digital-human`。
 
 超分任务复用同一接口：提交 `task_type=upscale`，用 `upscale_category`（`real`、`anime`、`3d`）和 `upscale_scale`（`2` 或 `4`）选择模型，支持图片和视频输入，视频按源帧率合成 MP4。
 
-8 步 LoRA 默认路径仍需执行节点健康检查、参数校验和终态轮询。不要把 8 步视频参数用于数字人、TTS、Music3、超分或 RunningHub 任务。
+8 步 LoRA 默认路径仍需执行节点健康检查、参数校验和终态轮询。不要把 8 步视频参数用于数字人、超分或 RunningHub 任务。
 
 Agent 应先读取 `/openapi.json`，再根据目标模式构造请求，避免假设所有字段在所有模式下都有效。
 
@@ -529,7 +537,14 @@ POST /api/v1/assets/local/delete
 {"asset_ids":["job::JOB_ID"]}
 ```
 
-响应包含 `deleted` 和 `rejected`。删除整个文件夹或任务记录属于更高范围的操作，应先在客户端显示确认信息。
+分用户存储占用汇总与按用户单独清理产物/缓存：
+
+```text
+GET  /api/v1/assets/storage-summary
+POST /api/v1/assets/users/purge
+```
+
+`POST /api/v1/assets/users/purge` 支持 `user_id`（空字符串 `""` 表示无账户归属文件）、`scope`（`outputs`、`cache`、`all`）与可选 `password`（清理他人账户产物时需传入目标账户密码或管理员密码）。响应包含释放字节数与最新 `summary`。删除整个文件夹或任务记录属于更高范围的操作，应先在客户端显示确认信息。
 
 ## 10. 多端互联与远端素材
 
@@ -537,11 +552,14 @@ POST /api/v1/assets/local/delete
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| `GET` | `/api/v1/peering/status` | 本机名称、互联开关、验证码和授权设备 |
+| `GET` | `/api/v1/peering/status` | 本机名称、互联开关、LAN/Tailscale 地址、验证码和授权设备 |
+| `GET` | `/api/v1/peering/discover` | 局域网与 Tailscale 设备在线探测与配对状态校验 |
+| `GET` | `/api/v1/peering/nearby` | 扫描附近开启互联的局域网/Tailscale Studio 设备 |
 | `PATCH` | `/api/v1/peering/settings` | 修改本机名称和互联开关 |
-| `POST` | `/api/v1/peering/connect` | 使用一次性验证码建立授权 |
+| `POST` | `/api/v1/peering/connect` | 使用一次性 6 位验证码与另一台 Studio 建立双向授权 |
+| `POST` | `/api/v1/peering/pair-client` | 移动客户端（Android）通过 6 位配对码完成单向配对授权 |
 | `DELETE` | `/api/v1/peering/peers/{device_id}` | 撤销设备授权 |
-| `GET` | `/api/v1/peering/library` | 合并本机和授权设备素材 |
+| `GET` | `/api/v1/peering/library` | 合并本机（无账户公共空间）和授权设备素材 |
 | `GET` | `/api/v1/peering/conversations` | 合并任务流 |
 | `GET` | `/api/v1/peering/runtime` | 合并日志、队列和节点 |
 | `GET` | `/api/v1/peering/nodes` | 合并推理节点 |
@@ -583,14 +601,7 @@ POST /api/v1/prompts/optimize
 Content-Type: application/json
 ```
 
-请求字段包括 `prompt`、`base_url`、`model`、`references`、`duration`、`model_variant` 和 `execution_mode`。Music3 辅助接口为：
-
-```text
-POST /api/v1/music/assist
-Content-Type: application/json
-```
-
-请求字段包括 `task`、`prompt`、`lyrics`、`duration`、`base_url` 和 `model`。`task` 为 `arrangement` 或 `lyrics`。这些接口使用用户配置的 OpenAI Chat Completions 兼容服务，服务端保存配置中的密钥，Agent 不应在日志中输出密钥。
+请求字段包括 `prompt`、`base_url`、`model`、`references`、`duration`、`model_variant` 和 `execution_mode`。该接口使用用户配置的 OpenAI Chat Completions 兼容服务，服务端保存配置中的密钥，Agent 不应在日志中输出密钥。
 
 ## 13. Skill 创建规范
 

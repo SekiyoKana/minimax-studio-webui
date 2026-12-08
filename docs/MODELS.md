@@ -2,7 +2,7 @@
 
 [English](en/MODELS.md)
 
-结构化清单位于 [`model-manifest.json`](../model-manifest.json)。Music3 文件链接和 SHA-256 已在 2026-08-14 核对。
+结构化清单位于 [`model-manifest.json`](../model-manifest.json)。1.0.0 版本内置 `ModelManager` 支持在任务执行前按需自动测速（`hf-mirror` / `ModelScope` / `HuggingFace`）、断点续传下载并校验 SHA-256。
 
 ## 核心模型
 
@@ -26,13 +26,15 @@
 |---|---:|---|---|
 | `minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors` | 1,956,193,000 | `fb4c00361c94bad47f878d5e096c6cab2f45063b0968bd5756dcb7da6936f53e` | [Hugging Face 固定版本](https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors) |
 | `minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors` | 1,956,193,000 | `e56863a7524e0300729cbb7b64cc8b548d90698c1abbf7d83898b0122fbe1e81` | [Hugging Face 固定版本](https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/30f485ed874aa44c8183348ad361c5eabad318da/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors) |
+| `minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors` | 1,956,193,000 | `5f37e19c3496a885c9159bf19c2a2a7545a80041990159d516b51bb044711900` | [HF-Mirror / Hugging Face](https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors) |
+| `minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors` | 1,956,193,000 | `08b90d56c4ff2a07c4996e595bc9913788864c4cfcf6b497d565fd6c1d31110b` | [HF-Mirror / Hugging Face](https://hf-mirror.com/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors) |
 
 作者资料：
 
 1. [LightX2V MiniMax H3 Turbo LoRA 模型卡](https://huggingface.co/lightx2v/Minimax-h3-Turbo)
 2. [ModelTC MiniMax H3 Turbo](https://github.com/ModelTC/Minimax-H3-Turbo)
 
-LoRA 加速统一提供 8-step 工作流（v1.1，FL2VA / Ref2VA 各一份）；LoRA 强度为 1.0，`res_multistep` 采样器默认 8 步，视频偏移 6.0、音频偏移 3.0。
+LoRA 加速同时提供 8-step 与 4-step 工作流（FL2VA / Ref2VA 各一份）；LoRA 强度为 1.0，`res_multistep` 采样器配合视频偏移 6.0、音频偏移 3.0。
 
 ## 超分模型
 
@@ -46,22 +48,16 @@ LoRA 加速统一提供 8-step 工作流（v1.1，FL2VA / Ref2VA 各一份）；
 
 远程模型目录还存在 `ltx-2.3-spatial-upscaler-x2-1.0.safetensors`、`ltx-2.3-spatial-upscaler-x2-1.1.safetensors` 和 `ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors`。这些文件可由 ComfyUI 的 `LatentUpscaleModelLoader` 识别，当前像素图像流使用的 `UpscaleModelLoader` 会返回 `UnsupportedModelError`。消融测试结果见 [`reports/ablation/upscale_ablation.md`](../reports/ablation/upscale_ablation.md)。
 
-## MiniMax Music3
+## 私密模式按需主模型（TenStrip/10Eros-Max）
 
-| 文件 | 大小 | SHA-256 | ModelScope | Hugging Face |
-|---|---:|---|---|---|
-| `minimax_music3_dit_int8_convrot.safetensors` | 2,502,161,682 | `d6b959633e69899f99f3a92d6741c0fe79f26958a30811e50e372ef978b24d5f` | [下载](https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/diffusion_models/minimax_music3_dit_int8_convrot.safetensors) | [下载](https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/diffusion_models/minimax_music3_dit_int8_convrot.safetensors) |
-| `minimax_music3_text_encoder_pruned_int8_convrot.safetensors` | 9,196,611,886 | `010b7416d2336a08c711bc22ee65849c9623069ddb7d89bec011a75699e52014` | [下载](https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors) | [下载](https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors) |
-| `minimax_music3_dav.safetensors` | 216,696,128 | `2a32155b769be01445fcc2a8663b910fc9e1751e18dc1c3ec528064512d9ef0c` | [下载](https://modelscope.cn/models/Comfy-Org/MiniMax-Music-3/resolve/fbc3502b5d2ca0049348ee28b632f270b35e193a/vae/minimax_music3_dav.safetensors) | [下载](https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/6444666eb6edfb2c7fcab5f8b81da8b84b4b17b6/vae/minimax_music3_dav.safetensors) |
+私密模式使用与普通 H3 4 步工作流一致的拓扑，根据本机显存 / 统一内存自动选择档位并按需下载：
 
-## 可选 NaughtyTimes LoRA
-
-| 文件 | 大小 | SHA-256 | 作者页面 |
-|---|---:|---|---|
-| `NaughtyTimes-lora-MINIMAXH3.safetensors` | 2,479,265,096 | `69bf5e2158021b81d7519260ea1b6fdd66b6787211eaad3afa3375d57087effb` | [SexGod1979/NaughtyTimes_MiniMax-H3](https://huggingface.co/SexGod1979/NaughtyTimes_MiniMax-H3) |
-
-作者页面在 2026-08-07 返回 HTTP 401，公开下载状态无法确认。安装脚本不会下载该文件。使用者需要提供自己已获授权的本地文件或下载地址，并遵守作者条款。
+| 档位 | 文件 | 大小 | SHA-256 | 下载源 |
+|---|---|---:|---|---|
+| `bf16` (>=45 GiB) | `10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors` | 38,022,740,514 | `86e4444a2cb7a61680778cc5005a7a78383431c154a2164709583882b1236120` | [HF-Mirror](https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors) |
+| `int8` (>=22 GiB) | `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` | 19,532,333,962 | `bf1b15a5bd7d9d7009184775aa702c79a416b1d365a86464215ff00501b95793` | [HF-Mirror](https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors) |
+| `w4a8-14gb` (<22 GiB) | `10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors` | 11,458,257,074 | `5f70f0cb5ab63c65e41200037b01972d18967c7df511262c6334a08172b5be5a` | [HF-Mirror](https://hf-mirror.com/TenStrip/10Eros-Max/resolve/main/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors) |
 
 ## 存储统计
 
-必需模型总大小为 77,288,279,767 bytes，约 77.3 GB。包含可选 NaughtyTimes LoRA 后总大小为 79,767,544,863 bytes。
+普通 H3 核心与 8 步 LoRA 集合约 67.3 GB；4 步 LoRA、`10Eros-Max` 与超分权重均为按需拉取。

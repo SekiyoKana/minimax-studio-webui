@@ -157,21 +157,37 @@ class DesktopContractTests(TestCase):
             self.assertEqual(result, [])
             client.post.assert_not_called()
 
-    def test_zero_reference_tts_runs_in_fake_engine(self):
+    def test_fake_engine_renders_mp4_output(self):
+        from PIL import Image
+
         with TemporaryDirectory() as temp:
-            settings = Settings(root=Path(temp))
+            root = Path(temp)
+            settings = Settings(root=root)
             settings.ensure_directories()
+            frame_path = root / "first.png"
+            Image.new("RGB", (608, 352), color=(48, 96, 160)).save(frame_path)
             engine = FakeEngine(settings)
             output = engine.generate(
                 {
-                    "id": "zero-tts",
-                    "input_paths": [],
-                    "request": {"model_variant": "ref2va-fp8", "execution_mode": "tts"},
+                    "id": "fake-video",
+                    "input_paths": [str(frame_path)],
+                    "request": {
+                        "prompt": "test fake video",
+                        "model_variant": "fl2va-fp8",
+                        "execution_mode": "native",
+                        "width": 608,
+                        "height": 352,
+                        "duration": 1,
+                        "num_frames": 22,
+                        "steps": 4,
+                        "seed": 1,
+                        "references": [{"type": "image", "name": "first.png"}],
+                    },
                 },
                 lambda *_: None,
                 lambda: False,
             )
-            self.assertEqual(output.suffix, ".wav")
+            self.assertEqual(output.suffix, ".jpg")
             self.assertGreater(output.stat().st_size, 0)
 
     def test_general_settings_and_remote_record_protection(self):

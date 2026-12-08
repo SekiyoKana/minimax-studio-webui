@@ -3,7 +3,6 @@ set -euo pipefail
 
 COMFY_COMMIT="7fe8a6138504f90ff7be82f3babf416da32876b1"
 VHS_COMMIT="993082e4f2473bf4acaf06f51e33877a7eb38960"
-MULTIGPU_COMMIT="62f98eda3a1081a551c8efca367973ac854e9d5e"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INSTALL_ROOT="${INSTALL_ROOT:-$HOME/minimax-h3-stack}"
@@ -89,7 +88,6 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "包含可选 NaughtyTimes LoRA: $INSTALL_NSFW"
   echo "ComfyUI commit: $COMFY_COMMIT"
   echo "VideoHelperSuite commit: $VHS_COMMIT"
-  echo "ComfyUI-MultiGPU commit: $MULTIGPU_COMMIT"
   exit 0
 fi
 
@@ -110,14 +108,6 @@ clone_at_commit \
   "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git" \
   "$COMFY_ROOT/custom_nodes/ComfyUI-VideoHelperSuite" \
   "$VHS_COMMIT"
-clone_at_commit \
-  "https://github.com/pollockjj/ComfyUI-MultiGPU.git" \
-  "$COMFY_ROOT/custom_nodes/comfyui-multigpu" \
-  "$MULTIGPU_COMMIT"
-
-if ! grep -q 'force_duration' "$COMFY_ROOT/comfy_extras/nodes_minimax_music.py"; then
-  patch -d "$COMFY_ROOT" -p1 < "$REPO_ROOT/patches/comfyui-music3-force-duration.patch"
-fi
 
 if [[ ! -x "$COMFY_ROOT/.venv/bin/python" ]]; then
   "$PYTHON_BIN" -m venv "$COMFY_ROOT/.venv"

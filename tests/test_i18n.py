@@ -30,8 +30,8 @@ class ApiErrorLocalizationTests(unittest.TestCase):
             "Unsupported file type: bad.txt",
         )
         self.assertEqual(
-            translate_api_detail("Music3 时长范围为 1–300 秒", "en"),
-            "Music3 duration must be between 1 and 300 seconds",
+            translate_api_detail("双采工作流 时长范围为 1–15 秒", "en"),
+            "Dual sampling duration must be between 1 and 15 seconds",
         )
 
     def test_chinese_and_unknown_messages_are_unchanged(self):

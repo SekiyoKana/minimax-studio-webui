@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="description" content="基于 ComfyUI 与 RunningHub API 的 MiniMax H3 视频与 Music3 音乐生成工作台">
+    <meta name="description" content="基于 ComfyUI 与 RunningHub API 的 MiniMax H3 视频生成工作台">
     <meta name="theme-color" content="#f5f5f7">
     <title>MiniMax Studio</title>
     <script>
@@ -27,14 +27,14 @@
         } catch (error) { /* storage disabled */ }
       })();
     </script>
-    <link rel="stylesheet" href="/assets/styles.css?v=68&rev=78">
-    <link rel="stylesheet" href="/assets/design.css?v=62">
+    <link rel="stylesheet" href="/assets/styles.css?v=69&rev=79">
+    <link rel="stylesheet" href="/assets/design.css?v=63">
     <link rel="stylesheet" href="/assets/skins/skins.css?v=10">
     <link rel="stylesheet" href="/assets/dropdown.css?v=4">
     <script id="lucideScript" src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" async></script>
     <script src="/assets/dropdown.js?v=4" defer></script>
     <script src="/assets/motion.js?v=4" defer></script>
-    <script src="/assets/app.js?v=125&rev=137&upscale=1" defer></script>
+    <script src="/assets/app.js?v=126&rev=138&upscale=1" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#conversationFeed">跳到对话</a>
@@ -104,6 +104,7 @@
             <button class="icon-button" id="openPeering" type="button" title="多端互联" aria-label="多端互联"><i data-lucide="key-round"></i></button>
             <button class="icon-button" id="manageLocalAssetsHeader" type="button" title="管理本地素材" aria-label="管理本地素材" hidden><i data-lucide="folder-cog"></i></button>
             <button class="icon-button" id="androidServerSettings" type="button" title="服务器连接" aria-label="服务器连接" hidden><i data-lucide="network"></i></button>
+            <button class="account-pill-button" id="openAccountGate" type="button" title="账号管理" aria-label="账号管理"><i data-lucide="user-round"></i><span id="accountBadgeText">未登录</span></button>
             <button class="icon-button" id="openGlobalSettings" type="button" title="设置" aria-label="设置"><i data-lucide="settings-2"></i></button>
             <button class="icon-button" id="languageToggle" type="button" title="Switch to English" aria-label="Switch to English"><i data-lucide="languages"></i></button>
             <a class="icon-button" id="apiDocsLink" href="/docs" target="_blank" rel="noreferrer" title="API 文档" aria-label="API 文档"><i data-lucide="braces"></i></a>
@@ -237,9 +238,6 @@
               <span class="mention-section-label" id="mentionQuickLabel">快捷功能</span>
               <button class="mention-menu-item" id="optimizePrompt" type="button" role="menuitem" title="优化提示词" aria-label="优化提示词">
                 <i data-lucide="wand-sparkles"></i><span id="optimizePromptLabel">优化提示词</span>
-              </button>
-              <button class="mention-menu-item" id="writeLyrics" type="button" role="menuitem" title="优化歌词" aria-label="优化歌词" hidden>
-                <i data-lucide="file-pen-line"></i><span>优化歌词</span>
               </button>
             </section>
             <section class="mention-section" id="mentionReferenceSection" hidden>
@@ -456,7 +454,7 @@
     <div class="modal-overlay peering-modal" id="peeringModal" hidden>
       <section class="peering-dialog" role="dialog" aria-modal="true" aria-labelledby="peeringTitle">
         <header class="peering-header">
-          <div><span class="peering-mark"><i data-lucide="key-round"></i></span><div><h2 id="peeringTitle">多端互联</h2><p id="peeringSubtitle">在局域网内共享本机素材库</p></div></div>
+          <div><span class="peering-mark"><i data-lucide="key-round"></i></span><div><h2 id="peeringTitle">多端互联</h2><p id="peeringSubtitle">在局域网或 Tailscale 网络内共享设备与推理节点</p></div></div>
           <button class="icon-button" id="closePeering" type="button" title="关闭" aria-label="关闭多端互联"><i data-lucide="x"></i></button>
         </header>
         <div class="peering-settings">
@@ -466,21 +464,26 @@
         <div class="peering-columns">
           <section class="peering-panel">
             <h3>本机互联密钥</h3>
-            <p>将以下地址和验证码提供给另一台设备</p>
+            <p>将以下局域网 / Tailscale 地址和 6 位配对码提供给其他客户端或安卓 APP</p>
             <output class="pairing-code" id="pairingCode">------</output>
             <small id="pairingExpiry">30 秒后刷新</small>
-            <label>本机端口地址<input id="peerAddress" type="text" readonly></label>
+            <label>本机首选地址<input id="peerAddress" type="text" readonly></label>
+            <div class="peer-address-chips" id="peerAddressList"></div>
           </section>
           <form class="peering-panel" id="peerConnectForm">
-            <h3>连接其他设备</h3>
-            <p>输入对方当前显示的地址和 6 位验证码</p>
-            <label>对方地址<input id="peerConnectAddress" type="url" placeholder="http://192.168.1.20:38193" required></label>
+            <div class="peering-panel-head">
+              <h3>连接其他设备</h3>
+              <button class="icon-button" id="refreshNearbyPeers" type="button" title="扫描附近局域网与 Tailscale 设备" aria-label="扫描附近设备"><i data-lucide="radar"></i></button>
+            </div>
+            <p>点选自动发现的设备或手动输入地址与 6 位配对码</p>
+            <div class="nearby-peers-list" id="nearbyPeersList" hidden></div>
+            <label>对方地址<input id="peerConnectAddress" type="url" placeholder="http://192.168.1.20:38193 或 Tailscale 地址" required></label>
             <label>对方验证码<input id="peerConnectCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
             <button class="primary" type="submit"><i data-lucide="link"></i><span>建立互联</span></button>
           </form>
         </div>
         <section class="peering-connected">
-          <h3>已连接设备</h3>
+          <h3>已配对与连接设备</h3>
           <div id="peerList"><p class="quiet">暂无已连接设备</p></div>
         </section>
         <p class="peering-error" id="peeringError" role="alert"></p>
@@ -499,12 +502,13 @@
         </nav>
         <form id="globalSettingsForm" class="settings-body settings-tab-panels">
           <div hidden aria-hidden="true">
-            <select id="modelVariant" aria-label="生成模型"><option value="fl2va-fp8">H3 FL2VA FP8</option><option value="ref2va-fp8">H3 Ref2VA FP8</option><option value="music3-int8">Music3 INT8</option></select>
-            <select id="executionMode" aria-label="执行方案"><option value="native">普通流 · 原生 H3</option><option value="turbo-lora">8-step LoRA · 1.0</option><option value="dual-sampling">双采 · Sigma + 潜空间放大</option><option value="h3-sa">MiniMax H3 SA · Sol-Attn</option><option value="vdn-h3">VDN-H3 · Video Delta Net</option><option value="digital-human">数字人 · 音频驱动</option><option value="tts">H3 TTS · 人物语音</option><option value="video-upscale">视频超分</option><option value="music3" id="music3ExecutionOption" hidden>Music3 · 30 步</option><option value="h3-nsfw" id="nsfwExecutionOption" hidden disabled>H3 NSFW · NaughtyTimes LoRA</option></select>
+            <select id="modelVariant" aria-label="生成模型"><option value="fl2va-fp8">H3 FL2VA FP8</option><option value="ref2va-fp8">H3 Ref2VA FP8</option></select>
+            <select id="executionMode" aria-label="执行方案"><option value="native">普通流 · 原生 H3</option><option value="turbo-lora">8-step LoRA · 1.0</option><option value="dual-sampling">双采 · Sigma + 潜空间放大</option><option value="h3-sa">MiniMax H3 SA · Sol-Attn</option><option value="vdn-h3">VDN-H3 · Video Delta Net</option><option value="digital-human">数字人 · 音频驱动</option><option value="video-upscale">视频超分</option><option value="h3-nsfw" id="nsfwExecutionOption" hidden disabled>10Eros-Max · 4-step</option></select>
           </div>
           <section class="settings-tab-panel" id="settingsPanelModel" role="tabpanel" aria-labelledby="settingsTabModel" data-settings-panel="model">
             <label id="globalSeedControl">随机种子<input id="seed" name="seed" type="number" min="0" max="2147483647" placeholder="自动"></label>
             <label class="switch-row auto-upscale-setting" id="autoUpscaleControl"><span>生成后自动超分</span><input id="autoUpscale" type="checkbox" aria-label="生成后自动超分"><span class="switch"></span></label>
+            <label id="erosTierControl"><span>私密模式 10Eros-Max 模型版本</span><select id="erosModelTier"><option value="auto">自动判断（按显存自动匹配）</option><option value="bf16">BF16 原生混合版（40.2 GB · ≥48 GB 显存）</option><option value="int8">INT8 高清量化版（22.9 GB · 24–48 GB 显存）</option><option value="w4a8-14gb">W4A8 14GB 优化版（14.0 GB · 16–24 GB 显存）</option></select></label>
             <div id="saSettings" class="settings-subsection" hidden>
               <strong id="saSettingsTitle">MiniMax H3 SA 参数</strong>
               <label id="saTauControl">Sol-Attn tau<input id="saTau" type="number" min="0" max="4" step="0.05" value="1.3"></label>
@@ -623,7 +627,17 @@
 
     <div class="modal-overlay local-assets-modal" id="localAssetsModal" hidden>
       <section class="local-assets-dialog" role="dialog" aria-modal="true" aria-labelledby="localAssetsTitle">
-        <header class="settings-header"><div><span class="settings-mark"><i data-lucide="folder-cog"></i></span><div><h2 id="localAssetsTitle">管理本地素材</h2><p id="localAssetsSubtitle">删除产物文件，保留任务与工作流记录</p></div></div><button class="icon-button" id="closeLocalAssets" type="button" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></header>
+        <header class="settings-header"><div><span class="settings-mark"><i data-lucide="folder-cog"></i></span><div><h2 id="localAssetsTitle">管理本地素材</h2><p id="localAssetsSubtitle">查看各账户占用与文件缓存，支持分用户清理产物或删除单个文件</p></div></div><button class="icon-button" id="closeLocalAssets" type="button" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></header>
+        <section class="user-storage-section" id="userStorageSection" aria-label="各账户占用与文件缓存">
+          <div class="user-storage-header">
+            <div>
+              <strong id="userStorageTitle">各账户产物占用与文件缓存</strong>
+              <span class="user-storage-totals" id="userStorageTotals">加载中…</span>
+            </div>
+            <button class="icon-button" id="refreshStorageSummary" type="button" title="刷新占用统计" aria-label="刷新占用统计"><i data-lucide="refresh-cw"></i></button>
+          </div>
+          <div class="user-storage-list" id="userStorageList"></div>
+        </section>
         <div class="local-assets-toolbar">
           <label><input id="localAssetsSelectAll" type="checkbox"><span id="localAssetsSelectAllLabel">全选已加载素材</span></label>
           <span class="local-assets-stat" id="localAssetsCount">0 项</span>
@@ -672,6 +686,62 @@
           <label><span id="unlockAssetsKeyLabel">所属设备密钥</span><span class="password-field"><input id="unlockAssetsKey" type="password" minlength="8" maxlength="256" autocomplete="off" required><button class="password-toggle" id="toggleUnlockAssetsKey" type="button" title="显示密钥" aria-label="显示密钥"><i data-lucide="eye"></i></button></span></label>
           <p id="unlockAssetsError" role="alert"></p>
           <button class="primary" type="submit"><i data-lucide="unlock-keyhole"></i><span id="unlockAssetsSubmitLabel">解锁该设备素材</span></button>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-overlay account-gate-modal" id="accountGateModal" hidden>
+      <section class="settings-dialog account-gate-dialog" role="dialog" aria-modal="true" aria-labelledby="accountGateTitle">
+        <header class="settings-header">
+          <div><span class="settings-mark"><i data-lucide="user-round-check"></i></span><div><h2 id="accountGateTitle">选择访问身份</h2><p id="accountGateSubtitle">登录账户后生成内容仅对自己可见；不登录则仅显示无账户归属的文件</p></div></div>
+          <button class="icon-button" id="closeAccountGate" type="button" title="关闭" aria-label="关闭" hidden><i data-lucide="x"></i></button>
+        </header>
+        <div class="settings-body account-gate-body">
+          <div class="account-active-card" id="accountActiveCard" hidden>
+            <div class="account-active-info">
+              <span class="account-avatar"><i data-lucide="user-round"></i></span>
+              <div>
+                <strong id="accountActiveName"></strong>
+                <small id="accountActiveRole">已登录账户 · 仅显示该账户私有内容</small>
+              </div>
+            </div>
+            <div class="account-active-actions">
+              <button class="primary" id="accountContinueActive" type="button"><i data-lucide="arrow-right"></i><span>以当前账户进入</span></button>
+              <button id="accountSwitchAnother" type="button"><i data-lucide="repeat"></i><span>切换其他账户</span></button>
+              <button class="danger" id="accountLogoutButton" type="button"><i data-lucide="log-out"></i><span>退出并以无账号进入</span></button>
+            </div>
+          </div>
+
+          <div id="accountAuthContainer">
+            <nav class="settings-tabs account-mode-tabs" role="tablist" aria-label="登录或注册">
+              <button class="settings-tab is-active" id="accountModeLogin" type="button" role="tab" aria-selected="true" data-account-mode="login">登录账户</button>
+              <button class="settings-tab" id="accountModeRegister" type="button" role="tab" aria-selected="false" data-account-mode="register">注册新账户</button>
+            </nav>
+            <form id="accountAuthForm" class="account-auth-form">
+              <label><span id="accountUsernameLabel">用户名</span><input id="accountUsername" type="text" minlength="2" maxlength="40" autocomplete="username" placeholder="输入 2–40 位用户名" required></label>
+              <label><span id="accountPasswordLabel">密码</span><input id="accountPassword" type="password" minlength="4" maxlength="128" autocomplete="current-password" placeholder="输入 4 位以上密码" required></label>
+              <label class="switch-row"><span id="accountRememberLabel">在此设备记住登录状态</span><input id="accountRemember" type="checkbox" checked><span class="switch"></span></label>
+              <p class="settings-error" id="accountAuthError" role="alert"></p>
+              <div class="account-gate-actions">
+                <button class="primary" id="accountSubmitButton" type="submit"><i data-lucide="log-in"></i><span id="accountSubmitLabel">登录并进入工作台</span></button>
+                <button id="accountContinueGuest" type="button"><i data-lucide="user-x"></i><span id="accountGuestLabel">不登录，直接进入（仅可见无账户归属文件）</span></button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-overlay user-purge-modal" id="userPurgeAuthModal" hidden>
+      <section class="unlock-assets-dialog user-purge-dialog" role="dialog" aria-modal="true" aria-labelledby="userPurgeTitle">
+        <header class="settings-header"><div><span class="settings-mark"><i data-lucide="shield-alert"></i></span><div><h2 id="userPurgeTitle">验证账户清理权限</h2><p id="userPurgeTargetHint"></p></div></div><button class="icon-button" id="closeUserPurgeAuth" type="button" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></header>
+        <form id="userPurgeAuthForm" class="unlock-assets-body">
+          <label><span id="userPurgePasswordLabel">输入该账户密码或管理员密码</span><input id="userPurgePassword" type="password" minlength="4" maxlength="128" autocomplete="off" required></label>
+          <p class="settings-error" id="userPurgeError" role="alert"></p>
+          <div class="settings-actions">
+            <button type="button" id="cancelUserPurgeAuth">取消</button>
+            <button class="danger" type="submit"><i data-lucide="trash-2"></i><span id="confirmUserPurgeLabel">确认清理</span></button>
+          </div>
         </form>
       </section>
     </div>

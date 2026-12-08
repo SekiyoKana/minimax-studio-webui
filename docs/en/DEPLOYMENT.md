@@ -47,7 +47,7 @@ The default Ubuntu 22.04 repositories may not contain Python 3.11. Use a cloud G
 
 The root-level [`comfyui_nodes/`](../../comfyui_nodes/) directory contains pinned source archives for ComfyUI core, VideoHelperSuite, ComfyUI-MultiGPU, and the digital-human audio-drive node. Each dependency is a separate ZIP file. Sources, commits, licenses, and SHA-256 checksums are recorded in [`comfyui_nodes/manifest.json`](../../comfyui_nodes/manifest.json).
 
-The installer checks out the same revisions from the upstream repositories by default. Use the archives for offline installation or source verification. Music3 also requires `patches/comfyui-music3-force-duration.patch`.
+The installer uses the bundled archives or checks out the same revisions from upstream repositories. Use the archives for offline installation or source verification.
 
 ## Installer Settings
 

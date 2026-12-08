@@ -4,367 +4,161 @@
 
 # MiniMax H3 Studio
 
-Unified control service for MiniMax H3 video, speech, Music3 and ComfyUI workflows
+Unified creative workstation for MiniMax H3 audio-video generation, Built-in ComfyUI, and multi-device collaboration
 
+[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-111827?style=flat-square)](#version--beta-archive)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![ComfyUI](https://img.shields.io/badge/ComfyUI-backend-222222?style=flat-square)](https://github.com/Comfy-Org/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/ComfyUI-Built--in-222222?style=flat-square)](https://github.com/Comfy-Org/ComfyUI)
 [![MiniMax H3](https://img.shields.io/badge/MiniMax-H3-DF4A32?style=flat-square)](https://huggingface.co/MiniMaxAI/MiniMax-H3)
 
-[中文](README.md) | [English](README.en.md)
+[中文](README.md) | [English](README.en.md) | [Beta Archive](version/beta/README.en.md)
 
-[Features](#features) · [Interface](#interface) · [Workflows](#workflows) · [Generation plans](#generation-plans) · [Local ComfyUI](#local-comfyui) · [Data flow](#data-flow) · [Update log](#update-log) · [Deployment](#deployment) · [Validation](#validation)
+[Highlights](#highlights) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [User Manual](#user-manual) · [Built-in Workflows](#built-in-workflows) · [Architecture & Data](#architecture--data) · [Version & Beta Archive](#version--beta-archive)
 
 </div>
 
-MiniMax H3 Studio provides one web interface, HTTP API, desktop entry and Android remote client for MiniMax H3, H3 TTS, digital human, Music3 and generic RunningHub workflows. The service handles request validation, reference uploads, a persistent queue, inference node scheduling, live events, task recovery, asset management and result delivery.
+MiniMax H3 Studio `1.0.0` provides an integrated web workstation, HTTP API, macOS / Windows desktop application, and Android remote client for MiniMax H3 joint audio-video generation, audio-driven digital human synthesis, image/video super-resolution, and custom ComfyUI / RunningHub workflows. It ships with an on-demand Built-in ComfyUI runtime and multi-mirror resumable model downloader, multi-account workspace isolation, LAN & Tailscale device peering, persistent checkpoint recovery, and per-user storage/cache cleanup.
 
-![Workbench](docs/images/h3-studio-overview.jpg)
+![MiniMax H3 Studio 1.0.0 Workbench](docs/images/h3-studio-overview.jpg)
+
+> [!NOTE]
+> **Version & Beta Archive**: The `main` branch tracks the **`1.0.0` release**. The pre-`1.0.0` Beta source code is archived on the `beta` Git branch, and the historical Beta `README.md`, `AGENT.md`, and companion documentation are preserved under [`version/beta/`](version/beta/).
 
 > [!IMPORTANT]
-> This repository does not include model weights. Check the license terms of MiniMax H3, Music3, the LoRAs, ComfyUI and custom nodes before deploying.
+> Model weights are not bundled in this repository. Verify the license terms of MiniMax H3, acceleration LoRAs, `10Eros-Max`, ComfyUI, and custom nodes before downloading weights or deploying.
 
-## Features
+---
 
-| Area | Capability |
+## Highlights
+
+| Area | `1.0.0` Capability |
 |---|---|
-| Video generation | FL2VA, Ref2VA, 8-step LoRA, two-stage sampling, H3 SA, VDN H3, digital human and H3 NSFW |
-| Audio generation | Music3 INT8 and H3 TTS with lyrics, style prompts and audio references |
-| Long video | H3 SA splits at legal frame grids, carries context, trims duplicated frames and merges the result |
-| VDN H3 | 8 to 50 steps with automatic DMD or B-stage selection |
-| Job queue | Persistent queue, node scheduling, cancel, regenerate, checkpoint recovery and live progress |
-| Total elapsed time | Measured from the moment an inference node starts the job; queue wait time is excluded |
-| Asset library | Search, paging, status filters, poster frames, dialog preview, download and rename |
-| Folders | Single-level folders, bulk move, an ungrouped root and deletion guards |
-| Local assets | Capacity stats, 30-day video cleanup and artifact deletion |
-| Detail windows | Multiple windows with drag and a collapsible sidebar |
-| Node management | ComfyUI and RunningHub node configuration, health checks and start/stop |
-| Workflows | Import ComfyUI API workflows, configure fields and references, then sync |
-| Run logs | Toolbar entry, queue badge, draggable log window and live errors |
-| Local ComfyUI | Experimental: launch and supervise a local ComfyUI from the app |
-| Multi-device | LAN or Tailscale pairing, authorization revocation, proxied jobs and read-only remote assets |
-| Android client | Phone and tablet remote client pinned to FL2VA FP8 + 8-step LoRA, supporting remote ComfyUI, RunningHub, multi-device, progress and downloads; Beta, not yet tested on devices |
-| Appearance | Day, night and follow-system themes; follow-system by default |
-| Agent access | A public `AGENT.md`, OpenAPI JSON and Skill authoring rules |
+| **Joint Audio-Video Generation** | **FL2VA** (first / first-last frame) and **Ref2VA** (up to 9 images, 3 videos, and 3 audio references) across **4-step & 8-step Turbo LoRA**, native 20-step baseline, **H3 SA** (2-stage high-res refinement & up to 300s stitched long video), **VDN-H3** (8–50 steps), and dual-stage latent upscaling |
+| **Digital Human & Upscaling** | Portrait + driving audio lip-synced **Digital Human** generation; `2x` / `4x` image & video super-resolution (`real`, `anime`, `3d`) with optional post-generation auto-upscale and VRAM-aware video tiling |
+| **Private Mode (`10Eros-Max`)** | Incognito private mode uses the 4-step H3 topology (supporting both FL2VA and Ref2VA) powered by `TenStrip/10Eros-Max`, automatically selecting and downloading `bf16`, `int8`, or `w4a8-14gb` based on available VRAM / unified memory |
+| **Built-in ComfyUI & Model Manager** | Zero manual ComfyUI setup required: automatically provisions a standalone Python 3.11 environment, bundled ComfyUI core + custom nodes, hardware-matched PyTorch (CUDA / Apple Silicon MPS), and on-demand resumable model downloads |
+| **Multi-Account Isolation & Cleanup** | Pre-entry account gate: signed-in accounts see **only their own content** (strictly private); unlogged guests see **only unassigned files**. Local asset manager shows per-user output & reference-cache sizes with individual cleanup controls |
+| **LAN & Tailscale Multi-Device Peering** | Automatic UDP broadcast & Tailscale discovery, 6-digit dynamic pairing codes, multi-URL failover, remote node proxy execution, dedicated "Shared Peer Assets" folder, and HTTP `Range` 206 video seeking |
+| **Android Auto-Connect Client** | Automatically discovers and connects to paired Studio hosts on LAN or Tailscale, strictly requiring `sharing_enabled` on the host and prior 6-digit pairing authorization |
 
+---
 
-> [!WARNING]
-> The Android APK is Beta. It has only been built and statically checked; installation, connection, file picking and downloads have not been verified on a real phone or tablet.
+## Screenshots
 
-## Interface
-
-| Workbench | Night workbench |
+| Day Workbench (`1.0.0`) | Night Aurora Theme |
 |---|---|
-| ![Workbench](docs/images/h3-studio-overview.jpg) | ![Night workbench](docs/images/h3-studio-aurora.jpg) |
+| ![Day Workbench](docs/images/h3-studio-overview.jpg) | ![Night Aurora Workbench](docs/images/h3-studio-aurora.jpg) |
 
-| Workflow manager | Inference nodes |
+| Pre-Entry Multi-Account Gate | Per-User Storage & Cache Cleanup |
 |---|---|
-| ![Workflow manager](docs/images/h3-studio-workflows.jpg) | ![Inference nodes](docs/images/h3-studio-nodes.jpg) |
+| ![Multi-Account Gate](docs/images/h3-studio-accounts.jpg) | ![Per-User Storage Cleanup](docs/images/h3-studio-storage.jpg) |
 
-![Run logs](docs/images/h3-studio-ops.jpg)
-
-## Workflows
-
-Built-in and imported workflows are stored in `data/config.db`. On first database creation, bundled JSON files under `workflows/` seed the built-in presets; runtime execution reads the database.
-
-Every bundled workflow and every custom workflow synced to ComfyUI uses the `H3Studio_` prefix so users can identify Studio-owned files in ComfyUI's user workflow directory.
-
-### Built-in workflows
-
-| File | Purpose |
+| Built-in ComfyUI & Node Manager | Built-in `H3Studio_` & Custom Workflows |
 |---|---|
-| `H3Studio_minimax_h3_fl2va_fp8_720p_15s_api.json` | FL2VA native sampling |
-| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_api.json` | FL2VA 8-step LoRA |
-| `H3Studio_minimax_h3_fl2va_fp8_sa_api.json` | FL2VA H3 SA |
-| `H3Studio_minimax_h3_fl2va_vdn_api.json` | FL2VA VDN-H3 |
-| `H3Studio_minimax_h3_ref2va_fp8_scaled_api.json` | Ref2VA native sampling |
-| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_api.json` | Ref2VA 8-step LoRA |
-| `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` | Ref2VA H3 SA |
-| `H3Studio_minimax_h3_ref2va_vdn_api.json` | Ref2VA VDN-H3 |
-| `H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json` | Dual sampling |
-| `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` | Digital human |
-| `H3Studio_minimax_h3_ref2va_fp8_tts_api.json` | H3 TTS |
-| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | H3 NSFW (private mode only) |
-| `H3Studio_minimax_music3_int8_api.json` | Music3 INT8 |
-| `H3Studio_comfy_upscale_image_api.json` | Image upscale |
-| `H3Studio_comfy_upscale_video_api.json` | Video upscale |
+| ![Node Manager](docs/images/h3-studio-nodes.jpg) | ![Workflow Manager](docs/images/h3-studio-workflows.jpg) |
 
-Built-in presets only allow changing whether they appear in the composer; they cannot be edited or deleted.
+| LAN / Tailscale Peering & Discovery | Appearance & Layout Preferences |
+|---|---|
+| ![Multi-Device Peering](docs/images/h3-studio-peering.jpg) | ![Appearance Settings](docs/images/h3-studio-skins.jpg) |
 
-### Custom workflows
+![Live Runtime Logs & Persistent Queue](docs/images/h3-studio-ops.jpg)
 
-The web workflow dialog imports ComfyUI API-format JSON and configures field mappings, references, result and target nodes, and composer visibility. Jobs run from the snapshot captured at submission, and scheduling only picks synced online nodes; reference limits are 9 images, 3 videos and 3 audio clips. Saving syncs the workflow into the target ComfyUI user workflow directory and verifies it, with errors written to the run log.
+---
 
-## Local ComfyUI
+## Quick Start
 
-"Bind a local ComfyUI service" under Settings → Experimental is off by default. Once enabled, local ComfyUI nodes show a manageable state and can be started or stopped from the node card. The app prefers a private environment inside the node directory, writes logs to `data/local-comfy/` and the run log, and stops the processes it started on exit; ComfyUI started elsewhere is left alone. The launch command accepts common placeholders.
+### 1. Desktop App (macOS & Windows)
 
-## Data flow
-
-```mermaid
-flowchart LR
-    A[Web or Agent request] --> B[FastAPI validation]
-    B --> C[Store uploads and job JSON]
-    C --> D[JobStore persistent queue]
-    D --> E[Node health checks and scheduling]
-    E --> F{Inference backend}
-    F --> G[ComfyUI]
-    F --> H[RunningHub]
-    G --> I[Checkpoints, progress, events]
-    H --> I
-    I --> J[Artifacts and video posters]
-    J --> K[Asset library, folders, download API]
+```bash
+python3 -m venv .venv-desktop
+source .venv-desktop/bin/activate
+pip install -r requirements-desktop.txt
+python scripts/run_desktop.py
 ```
 
-Job and configuration data live under `data/`:
+Package standalone desktop bundles (`dist/MiniMaxH3Studio` on Windows, `.app` / `.dmg` on macOS):
 
-| Path | Data |
-|---|---|
-| `data/config.db` | Nodes, folders, workflows, desktop settings and paired devices |
-| `data/jobs/` | Job JSON, job logs and checkpoints |
-| `data/uploads/` | Job reference files |
-| `data/outputs/` | API-managed artifacts, sidecars and video posters |
-| `data/local-comfy/` | Logs of supervised local ComfyUI processes |
+```bash
+python scripts/build_desktop.py
+```
 
-Once a job reaches a terminal state, `elapsed_seconds` is derived from `started_at`; older jobs without `started_at` fall back to the creation time.
-
-## Update log
-
-### 2026-10-23
-
-- Conversation styles now include Default, Minimal and Grid. Prompts support Markdown; grid mode uses cover-only cards with a hover info veil, ellipsized prompts, quick delete and task cancellation.
-- Grid history rises in one card at a time, and the feed and asset library reuse DOM in place so updates no longer flash or jump the scroll position.
-- Added a jump-to-latest control: top for grid mode and bottom for the conversation; grid Fill composer and style switches now land on the newest content.
-- Display settings gained an asset library switch (animated collapse, six grid columns on wide screens) and fixed/floating composer styles, plus soft fades at the library and conversation scroll edges.
-- The top-left brand now uses the application logo.
-- Custom workflows support fields, references, result and target nodes plus ComfyUI sync; bundled and synced workflows use the `H3Studio_` prefix.
-- Local ComfyUI supports launch paths, private environments, run logs and exit cleanup.
-- The 8-step FL2VA / Ref2VA LoRAs were upgraded to v1.1 768p.
-
-### 2026-10-22
-
-- Rebuilt the interface around Apple-style design with day, night and follow-system appearance.
-- Moved the run log into the top action bar with a queue badge and draggable dialog.
-- Added banner cards, dedicated add/edit dialogs, RunningHub endpoints and auto-scheduling exclusions for inference nodes.
-- Split Music3 prompt and lyrics side by side; added a standalone video upscale entry.
-- Added bilingual frontend and backend error messages.
-
-### 2026-10-21: Custom workflow management and reference compression
-
-- Built-in presets and custom workflows moved into `data/config.db` with create, update, delete, read and sync endpoints.
-- The web workflow panel uploads ComfyUI API JSON, configures generic fields and reference mappings, selects result nodes, saves static inputs and picks the target node and generation-area visibility.
-- Custom workflows run from per-job snapshots; scheduling only uses nodes that are synced and online.
-- A new `auto_compress_large_images` setting compresses reference images above 1 MB in the browser before upload.
-
-### 2026-10-02: Database workflow configuration (Beta)
-
-- Workflow configurations, imports and node sync endpoints can now be stored in the database.
-- Custom workflows and the H3 NSFW presets in private mode are only visible with a valid authorization code.
-
-### 2026-09-27: Android remote client Beta
-
-- A remote-only Android APK with phone and tablet layouts; no Python, ComfyUI, nodes or models are installed on the device.
-- First-launch server detection, optional `H3_API_KEY`, WebView cookie auth, file picking, result downloads and back-button handling.
-- An `android/` Gradle project and a debug APK, marked Beta.
-
-### 2026-09-23: Video upscaling and auto-upscale
-
-- Real, anime and 3D upscaling at 2x and 4x for images and videos, plus post-generation auto-upscale.
-- Long videos split by free VRAM, input resolution and scale, with slice progress, checkpoint recovery, merging and temp cleanup.
-- The ComfyUI and API single-file upload limit became 2048 MB.
-
-### 2026-09-17: Asset library, Agent docs and UI interactions
-
-- A single-level `asset_folders` model, legacy job migration and `folder_id` ownership; the root only shows ungrouped local jobs and remote assets stay read-only.
-- Create, rename, delete, bulk move and drag-to-folder; deleting a folder is blocked while jobs run and then clears records, references, artifacts, sidecars, posters and logs.
-- Local asset capacity stats, a 30-day video cleanup preview, total size display and deletion protection for non-local assets.
-- Video posters are cached on disk, and finished artifacts can be renamed.
-- A public, non-cached `/AGENT.md` route; total elapsed time is now measured from the start of execution.
-- Detail windows became blurred-free floating windows with multiple instances, independent dragging, pinning and a collapsed sidebar.
-
-### 2026-09-16: H3 SA, VDN H3 and deployment packages
-
-- H3 SA two-stage sampling, the Latent 3D Upscaler, Sol-Attn and Context Loop.
-- VDN H3 with 8-step DMD and automatic 9-50 step B-stage selection.
-- Checkpoints, reconnect recovery, job resubmission and node migration.
-- VDN H3 node packs, workflows, model lists and cloud GPU install scripts.
-
-### 2026-08-19 to 2026-08-20: Desktop app and multi-device
-
-- macOS and Windows desktop entries plus GitHub Actions builds for both platforms.
-- Device pairing, persistent authorization, revocation, proxied remote jobs and a shared asset library.
-- An `AGENT.md` install guide and the pinned node pack list.
-
-### 2026-08-17: RunningHub dynamic workflows
-
-- RunningHub workflow and AI App URL resolution.
-- Dynamic text, number, enum, boolean and media fields generated from the remote schema.
-- Workflow schemas, account balance, current jobs and per-call cost are persisted.
-
-### 2026-08-14: Music3 and multi-node scheduling
-
-- The Music3 INT8 workflow with style and lyric assist endpoints.
-- Multi-node ComfyUI configuration, health checks, capacity and scheduling.
-- A forced-duration patch for Music3, FLAC output and balance persistence.
-
-### 2026-08-07 to 2026-08-13: Core service and video plans
-
-- The FastAPI service, ComfyUI engine adapter, job queue and web workbench.
-- FL2VA, Ref2VA, the 8-step LoRA and digital human workflows.
-- Driving-audio duration probing, artifact delivery and the first API docs.
-
-The update log is newest first with one entry per day; the current state is 2026-10-23. The Android APK remains Beta and has not been verified on devices.
-
-## Generation plans
-
-- **Built-in ComfyUI workflows**: FL2VA, Ref2VA, H3 SA, VDN-H3, digital human, H3 TTS, Music3, and image/video upscaling presets that work out of the box.
-- **Custom ComfyUI workflows**: import any ComfyUI API-format JSON, map fields, references, ratio/MP and target nodes.
-- **RunningHub endpoints**: point a node at a RunningHub workflow or AI App and run through RunningHub with dynamic parameters and account/task information.
-
-## Quick start
-
-### API service
+### 2. Web & HTTP API Service
 
 ```bash
 python3.11 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
 pip install -r requirements-api.txt
 
 export H3_ROOT="$PWD"
-export H3_COMFY_URL="http://127.0.0.1:8188"
 export H3_PORT=8193
 ./run.sh
 ```
 
-Without ComfyUI, use the fake engine:
+Run without a GPU using the built-in test engine:
 
 ```bash
 H3_FAKE_ENGINE=1 H3_ENGINE=fake ./run.sh
 ```
 
-### Desktop app
+### 3. Android Remote Client
 
-```bash
-python3 -m venv .venv-desktop
-. .venv-desktop/bin/activate
-pip install -r requirements-desktop.txt
-python scripts/run_desktop.py
-```
-
-Point it at a remote ComfyUI:
-
-```bash
-H3_DEFAULT_COMFY_URL=http://192.168.1.20:8188 \
-H3_DEFAULT_COMFY_NAME="Remote ComfyUI" \
-python scripts/run_desktop.py
-```
-
-Package the desktop app with `python scripts/build_desktop.py` (PyInstaller; `dist/MiniMaxH3Studio` on Windows, an `.app` / `.dmg` on macOS). Pushing to `main`, `beta` or a `v*` tag builds on Windows and macOS via [GitHub Actions](.github/workflows/build-desktop.yml) and uploads the artifacts.
-
-### Android APK
-
-`android/` is a remote-only client: no Python, ComfyUI, nodes or models are installed on the phone or tablet. After installing the APK, enter the URL of a running MiniMax Studio service; the app checks `/health` first and then connects. ComfyUI and RunningHub nodes stay configured on the server, and multi-device pairing is managed there too. The generation screen is pinned to MiniMax H3 FL2VA FP8 with the 8-step LoRA.
-
-Use `http://SERVER_IP:8193` on a LAN and HTTPS for internet access. The root URL must serve the Studio UI and `/health` directly. If the server sets `H3_API_KEY`, enter the same key on the connection screen; otherwise leave it empty.
-
-Building requires JDK 17 and Android SDK Platform 34:
+Requires JDK 17+ and Android SDK Platform 34:
 
 ```bash
 cd android
-bash gradlew assembleDebug
+sh ./gradlew assembleDebug
 ```
 
-On Windows use `gradlew.bat assembleDebug`. The installable APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`. The debug build can be sideloaded; public releases should be signed with your own key.
+The installable APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-### API documentation
+---
 
-After the service starts, open `/docs` for the FastAPI-generated Swagger UI and `/openapi.json` for the OpenAPI description. The API reference is no longer maintained in this README.
+## User Manual
 
-## Node packs and installation assets
+1. **Account Sign-In & Workspace Isolation**: On entry, sign in or register a local account (the first registered account becomes an administrator) so all tasks, folders, and custom workflows stay strictly isolated to your account; or continue without signing in to view only unassigned public files.
+2. **Built-in ComfyUI & Nodes**: Open **Inference Nodes** in the header. Leave the local launch path empty to use Built-in ComfyUI—either click **Prepare Environment** or simply submit a job to auto-install Python 3.11, ComfyUI core/nodes, PyTorch, and required weights on demand. External ComfyUI URLs and RunningHub endpoints can be added side by side.
+3. **Creating Videos, Digital Humans & Upscales**: Pick `FL2VA · 8-step LoRA` or `FL2VA · 4-step LoRA` for text/first-last-frame generation, `Ref2VA` with `@` mention tags (`<Picture 1>`, `<Video 1>`, `<Audio 1>`) for multimodal references, `H3 SA` for up to 300s stitched long videos, `Digital Human` for portrait + driving audio, or unlock **Private Mode** for 4-step `10Eros-Max` generation with automatic VRAM tier selection.
+4. **Custom ComfyUI Workflows**: Open **Workflows** -> **`+`** to import any ComfyUI API-format JSON, bind prompt/resolution/slot references and result node, and sync across target ComfyUI nodes.
+5. **Multi-Device Peering & Android Auto-Connect**: Enable **Device Sharing** in the **Peering** dialog to advertise LAN and Tailscale addresses and display a rotating 6-digit pairing code. Pair another Studio workstation or the Android app once; afterwards, the Android app automatically reconnects whenever a paired host with sharing enabled is reachable on LAN or Tailscale.
+6. **Per-User Storage & Cache Cleanup**: Open **Manage Local Assets** to inspect each user's (and unassigned) generated output size and reference-upload cache size, and clean cache, outputs, or both for individual users (cleaning another user's files requires their password or an admin password).
 
-Pinned node packs, patches and SHA-256 manifests live in [`comfyui_nodes/`](comfyui_nodes/). The installer deploys ComfyUI, node packs, workflows and models.
+---
 
-Linux and Windows PCs share the same installer logic and resource bundle. Linux uses a Python installer with a resource ZIP; Windows uses a PowerShell script with the same ZIP and a double-clickable BAT entry. Run it and enter the target ComfyUI directory; the installer reuses a valid install or creates ComfyUI in an empty directory, then imports resources and downloads models that fit the GPU. Node packs, workflows, patches and the Windows Python core ship inside the ZIP, so no installer or project files are fetched from GitHub. Model weights, PyTorch and Python dependencies still download from the network, and the installer benchmarks ModelScope, Hugging Face and HF-Mirror before choosing a source. See the [Agent ComfyUI install guide](AGENT_HOW_TO_INSTALL.md).
+## Built-in Workflows
 
-On Linux with Python 3.11:
+All 16 bundled `H3Studio_` workflows live under [`workflows/`](workflows/) and seed `data/config.db` automatically:
 
-```bash
-python3.11 scripts/install_minimax_comfyui.py
-```
+- `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json` / `..._turbo_lora_api.json` — FL2VA 4-step & 8-step Turbo LoRA
+- `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json` / `..._turbo_lora_api.json` — Ref2VA 4-step & 8-step Turbo LoRA
+- `H3Studio_minimax_h3_fl2va_fp8_720p_15s_api.json` / `H3Studio_minimax_h3_ref2va_fp8_scaled_api.json` — Native H3 baselines
+- `H3Studio_minimax_h3_fl2va_fp8_sa_api.json` / `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` — H3 SA Sol-Attn & long-video stitching
+- `H3Studio_minimax_h3_fl2va_vdn_api.json` / `H3Studio_minimax_h3_ref2va_vdn_api.json` — VDN-H3 8–50 steps
+- `H3Studio_minimax_h3_ref2va_fp8_dual_sampling_upscale_api.json` — Dual-stage sampling + 3D Latent Upscaler
+- `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` — Audio-driven Digital Human
+- `H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json` / `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` — Private mode 4-step `10Eros-Max`
+- `H3Studio_comfy_upscale_image_api.json` / `H3Studio_comfy_upscale_video_api.json` — Image & Video `2x` / `4x` super-resolution
 
-On Windows install Python 3.11, put `scripts/install_minimax_comfyui.ps1` and `scripts/MiniMaxH3-ComfyUI-Resources.zip` in one directory, and double-click `scripts/install_minimax_comfyui.bat` or run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install_minimax_comfyui.ps1`. PowerShell extracts the installer core to a temp directory, so no separate `.py` file is needed. The automatic profile uses H3 FL2VA 8-step on 24 GB NVIDIA GPUs, Music3 INT8 on 16-23 GB, and installs only compatible nodes and workflows below that or without an NVIDIA GPU. Agents can pass `--comfy-root`, `--model-profile` and `--model-provider` for unattended installs.
+---
 
-## Deployment
+## Architecture & Data
 
-Installer:
+Runtime configuration, accounts, built-in ComfyUI, jobs, reference caches, and outputs are stored under `data/` (`data/config.db`, `data/builtin-comfyui/`, `data/jobs/`, `data/uploads/`, `data/outputs/`, `data/local-comfy/`). Visit `/docs` for Swagger UI, `/openapi.json` for OpenAPI schema, and `/AGENT.md` for AI Agent integration guidelines.
 
-```bash
-INSTALL_ROOT=/data/minimax-h3-stack \
-PYTHON_BIN=python3.11 \
-GPU_ID=0 \
-MODEL_PROVIDER=modelscope \
-bash scripts/install.sh
-```
-
-Common environment variables:
-
-| Variable | Purpose |
-|---|---|
-| `INSTALL_ROOT` | Root directory for ComfyUI, the API and models |
-| `PYTHON_BIN` | Python used by the API and ComfyUI |
-| `GPU_ID` | GPU index used by ComfyUI |
-| `MODEL_PROVIDER` | `modelscope` or `huggingface` |
-| `COMFY_PORT` | ComfyUI port, default 8188 |
-| `API_PORT` | API port, default 8193 |
-| `SKIP_MODELS` | Skip downloads when models already verify |
-| `START_SERVICES` | Start services after installing |
-| `DRY_RUN` | Print the plan only |
-
-See [cloud GPU deployment](docs/DEPLOYMENT.md) and [operations](docs/OPERATIONS.md) for recovery and backup rules.
-
-## Validation
+Validation suite:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py'
+python3 -m py_compile app/*.py desktop.py scripts/*.py
 node --check static/app.js
-python3 -m py_compile app/main.py app/jobs.py
 git diff --check
 ```
 
-Deployment validation:
+---
 
-```bash
-INSTALL_ROOT=/data/minimax-h3-stack bash scripts/verify_install.sh
-```
+## Version & Beta Archive
 
-## Project layout
-
-```text
-app/                  FastAPI, job queue, workflow config, node scheduling, local ComfyUI supervision and inference clients
-static/               Bilingual responsive web UI
-workflows/            Built-in API workflows with the H3Studio_ prefix
-comfyui_nodes/        Pinned node sources and manifest
-scripts/              Install, download, verify, desktop packaging and generation tests
-android/              Remote-only Android client (Beta)
-deploy/               systemd service templates
-patches/              ComfyUI compatibility patches
-docs/                 API, deployment, models, workflows and operations docs
-data/                 SQLite config, job state, uploads and artifacts
-tests/                API contract, workflow and desktop tests
-AGENT.md              Agent call order and Skill authoring guide
-AGENT_HOW_TO_INSTALL.md  ComfyUI and node pack install guide
-```
-
-## Documentation
-
-- [API reference](docs/en/API.md)
-- [Cloud GPU deployment](docs/en/DEPLOYMENT.md)
-- [Operations](docs/en/OPERATIONS.md)
-- [Model list](docs/MODELS.md)
-- [Workflow list](docs/WORKFLOWS.md)
-- API: open `/docs` after the service starts
-- [Desktop app](docs/DESKTOP.md)
-- [ComfyUI node packs](comfyui_nodes/README.md)
-- [AI Agent guide](AGENT.md)
-- [Security](SECURITY.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- **Current Release**: `1.0.0` (`main` branch).
+- **Beta Branch & Archived Docs**:
+  - Pre-`1.0.0` Beta source code is archived on the `beta` branch.
+  - Pre-`1.0.0` Beta `README.md`, `README.en.md`, `AGENT.md`, `AGENT_HOW_TO_INSTALL.md`, and companion docs are sealed in [`version/beta/`](version/beta/).

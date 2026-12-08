@@ -19,7 +19,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="vertical"
             android:paddingStart="24dp"
@@ -40,17 +40,60 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
+                android:layout_marginTop="20dp"
                 android:text="MiniMax Studio"
                 android:textColor="@color/ink"
-                android:textSize="27sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="自动发现局域网与 Tailscale 可用客户端（需客户端开启「多端互联」并通过配对码授权）"
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/discoveryStatusText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="正在扫描局域网与 Tailscale 设备…"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/scanButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:backgroundTint="@color/ink"
+                    android:text="重新扫描"
+                    android:textAllCaps="false"
+                    android:textColor="@color/surface"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/discoveredStudiosContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="服务器地址"
+                android:layout_marginTop="18dp"
+                android:text="客户端地址（局域网或 Tailscale）"
                 android:textColor="@color/ink"
                 android:textSize="14sp" />
 
@@ -61,7 +104,7 @@
                 android:layout_marginTop="8dp"
                 android:autofillHints="url"
                 android:background="@drawable/server_input"
-                android:hint="https://studio.example.com"
+                android:hint="http://192.168.1.20:38193 或 100.x.y.z:38193"
                 android:inputType="textUri"
                 android:singleLine="true"
                 android:textColor="@color/ink"
@@ -71,32 +114,24 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="API Key（可选）"
+                android:layout_marginTop="14dp"
+                android:text="6 位互联配对码（未配对设备必填）"
                 android:textColor="@color/ink"
                 android:textSize="14sp" />
 
             <EditText
-                android:id="@+id/serverApiKey"
+                android:id="@+id/pairingCodeInput"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="8dp"
-                android:autofillHints="password"
                 android:background="@drawable/server_input"
-                android:hint="服务端设置 H3_API_KEY 时填写"
-                android:inputType="textPassword"
+                android:hint="输入客户端「多端互联」显示的 6 位验证码"
+                android:inputType="number"
+                android:maxLength="6"
                 android:singleLine="true"
                 android:textColor="@color/ink"
                 android:textColorHint="@color/muted"
-                android:textSize="15sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="9dp"
-                android:text="局域网可填写 http://服务器IP:8193"
-                android:textColor="@color/muted"
-                android:textSize="12sp" />
+                android:textSize="16sp" />
 
             <Button
                 android:id="@+id/connectButton"
@@ -104,7 +139,7 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="20dp"
                 android:backgroundTint="@color/accent"
-                android:text="检测并连接"
+                android:text="配对并连接"
                 android:textAllCaps="false"
                 android:textColor="@color/surface"
                 android:textSize="15sp" />

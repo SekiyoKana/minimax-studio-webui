@@ -20,10 +20,11 @@ See the [official ComfyUI MiniMax H3 tutorial](https://docs.comfy.org/tutorials/
 | `H3Studio_minimax_h3_ref2va_fp8_sa_api.json` | Ref2VA FP8 + Ref2VA 8-step v1.1 768p LoRA + Sol-Attn + Latent 3D Upscaler | H3 SA, two 8-step stages | `f79d53fea723eb0f4fdde03efd4c212a73d1096084172c0259cec428efaa23ef` |
 | `H3Studio_minimax_h3_fl2va_vdn_api.json` | FL2VA FP8 + VDN-H3 Video Delta Net | VDN-H3, automatic stage selection for 8–50 steps | `42db673ea1927d17e43e0687017f1f33765e8d5da6446c74b717141314cfaa93` |
 | `H3Studio_minimax_h3_ref2va_vdn_api.json` | Ref2VA FP8 + VDN-H3 Video Delta Net | VDN-H3, automatic stage selection for 8–50 steps | `937d67a67c6c5d79b23a27650442e295559251eb6e8911c8ec6aa38628328919` |
-| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | Ref2VA FP8 Scaled | NaughtyTimes LoRA | `4fbdcb94d6014fedfd6af50d081feaae891ca97867f888a00673563891e9dad7` |
+| `H3Studio_minimax_h3_fl2va_fp8_turbo_lora_4step_api.json` | FL2VA FP8 + FL2VA 4-step v1.3 768p LoRA | `res_multistep`, 4 steps, video shift 6 / audio shift 3 | Verified on load |
+| `H3Studio_minimax_h3_ref2va_fp8_turbo_lora_4step_api.json` | Ref2VA FP8 + Ref2VA 4-step v1.0 768p LoRA | `res_multistep`, 4 steps, video shift 6 / audio shift 3 | Verified on load |
+| `H3Studio_minimax_h3_fl2va_fp8_nsfw_lora_api.json` | `TenStrip/10Eros-Max` (VRAM-matched tier) | Private mode FL2VA 4-step | Verified on load |
+| `H3Studio_minimax_h3_ref2va_fp8_nsfw_lora_api.json` | `TenStrip/10Eros-Max` (VRAM-matched tier) | Private mode Ref2VA 4-step | Verified on load |
 | `H3Studio_minimax_h3_ref2va_fp8_digital_human_api.json` | Ref2VA FP8 Scaled | Single-image audio-driven digital human | `829babe98437529714c4608185be9a63cd5db3ea09544d813a060b6e47138c06` |
-| `H3Studio_minimax_music3_int8_api.json` | Music3 INT8 | Text and lyrics to music | `d3915167d6fd0077066705a48070f933705a4fa8dde51154a4ee1be23c881ed9` |
-| `H3Studio_minimax_h3_ref2va_fp8_tts_api.json` | Ref2VA FP8 Scaled | Character voice references and dialogue to audio | `e5dd94e0e21e6b614ff1ba5837c8be211726793627d23dbe6b642a4d08bb7baf` |
 
 ## Dynamic Nodes
 
@@ -39,24 +40,13 @@ The API updates these nodes before submission:
 | `139` | Optional FL2VA last frame |
 | `200+` | Dynamic Ref2VA image, video, and audio loader nodes |
 
-TTS workflow dynamic nodes:
-
-| Node | Parameter |
-|---|---|
-| `92` | FLAC output filename prefix |
-| `121` | `VAEDecodeAudio`, audio decode only |
-| `124` | Sampling steps |
-| `129` | Random seed |
-| `136` | TTS prompt, 32x32 size, frame count, and audio references |
-| `200+` | Dynamic `LoadAudio` reference nodes |
-
 Turbo workflows add:
 
 | Node | Type | Configuration |
 |---|---|---|
 | `123` | `KSamplerSelect` | `res_multistep` |
-| `124` | `BasicScheduler` | `simple`, 8 steps |
-| `142` | `LoraLoaderModelOnly` | Corresponding FL2VA or Ref2VA 8-step v1.1 768p LoRA, model strength 1.0 |
+| `124` | `BasicScheduler` | `simple`, 4 or 8 steps |
+| `142` | `LoraLoaderModelOnly` | Corresponding FL2VA or Ref2VA 4-step / 8-step 768p LoRA, model strength 1.0 |
 | `143` | `MiniMaxH3SigmaShift` | Video shift 6.0, audio shift 3.0 |
 
 H3 SA adds a low-resolution first H3 stage, Latent 3D upscaling, and a high-resolution Sol-Attn refinement stage. The first-stage size is approximately two thirds of the requested target, and the second stage uses the requested size. Ref2VA image, video, and audio references are injected dynamically into the first stage, then its joint latent is passed to the second stage.
@@ -67,7 +57,7 @@ VDN-H3 applies the `ApplyVDNH3` Video Delta Net hybrid-attention patch. The step
 
 The super-resolution video flow calculates a frame budget from the target GPU's free VRAM, input resolution, and requested scale. FFmpeg splits longer videos into segments. Each segment uses `ImageUpscaleWithModelBatched` with a per-frame batch, then `VHS_VideoCombine` preserves the source frame rate and audio. The API merges completed segments into the final MP4.
 
-The optional NaughtyTimes workflow adds node `141` with type `LoraLoaderBypass`, model strength 0.5, and CLIP strength 0.0.
+Private mode `10Eros-Max` workflows mirror the 4-step H3 topology: node `127` (`UNETLoader`) loads the VRAM-matched `10Eros-Max` Hybrid Turbo checkpoint directly into `MiniMaxH3SigmaShift(6.0, 3.0)` (node `143`) at 4 steps by default.
 
 The digital human workflow adds:
 
@@ -86,10 +76,6 @@ LoRA-accelerated workflows use ComfyUI's built-in LoRA loader and sampling nodes
 
 The digital-human workflow requires `VRGDG_MiniMaxH3AudioDrive`. The minimal archive in this repository contains only that node and its upstream license notice. The service reads driving-audio duration with server-side `ffprobe`; the current API workflow does not depend on ComfyUI-SoundFlow or `SoundFlow_GetLength`.
 
-Music3 uses ComfyUI's native `MiniMaxMusic3TextEncode` and `EmptyMiniMaxMusic3LatentAudio` nodes with ComfyUI-MultiGPU's `CLIPLoaderMultiGPU`. The text encoder is pinned to the current ComfyUI process CUDA device. API jobs enable forced-duration mode and suppress `<|audio_end|>` until the requested duration is reached. The workflow uses 30 Euler steps, the `simple` scheduler, tiled audio decoding, and FLAC output.
-
-H3 TTS uses Ref2VA FP8 with the video and audio VAEs. The service forces the visual size to 32x32. Node `121` returns audio only, and the workflow contains no `VAEDecode`, `CreateVideo`, or `SaveVideo` node. `SaveAudio` writes FLAC output. TTS accepts zero to three audio references; without audio references, the voice is generated from the character traits in the prompt. Prompt optimization uses a six-section character and dialogue description.
-
 ## Parameter Limits
 
 | Parameter | Range |
@@ -105,12 +91,7 @@ H3 TTS uses Ref2VA FP8 with the video and audio VAEs. The service forces the vis
 | Ref2VA audio clips | Up to 3, each 1 to 15 seconds |
 | Digital human assets | 1 character image and 1 driving audio file between 1 and 15 seconds |
 | Digital human steps | Fixed at 20 |
-| Music3 duration | 1 to 300 seconds |
-| Music3 steps | Fixed at 30 |
-| H3 TTS duration | 1 to 15 seconds |
-| H3 TTS steps | 4 to 50 |
-| H3 TTS size | Fixed at 32x32, audio-only |
-| H3 TTS audio references | 0 to 3 clips |
+| Private mode `10Eros-Max` | 4 steps (range 4 to 50), supports FL2VA and Ref2VA |
 
 H3 SA accepts 1 to 300 seconds. When the requested duration exceeds one H3 segment, the service automatically splits it on the valid frame grid, carries a fixed 22-frame audiovisual context between segments, removes repeated leading frames, and merges one MP4. Sol-Attn and stage-two refinement use validated server defaults.
 

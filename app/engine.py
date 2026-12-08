@@ -149,12 +149,12 @@ class FakeEngine:
             progress(100, "测试模式超分任务完成")
             return output
         progress(50, "测试模式")
-        if job["request"].get("model_variant") == "music3-int8" or job["request"].get("execution_mode") == "tts":
+        if job["request"].get("media_type") == "audio":
             import wave
 
             output = self.settings.outputs_dir / output_file_name(job, ".wav")
             with wave.open(str(output), "wb") as target:
-                target.setnchannels(1 if job["request"].get("execution_mode") == "tts" else 2)
+                target.setnchannels(2)
                 target.setsampwidth(2)
                 target.setframerate(32000)
                 target.writeframes(b"\0\0" * 3200)
@@ -358,18 +358,12 @@ class ComfyUIH3Engine:
     H3_CONTEXT_FRAMES = 22
     H3_MAX_SEGMENT_FRAMES = 362
     NODE_STAGES = {
-        "3": (7, "加载 Music3 文本编码器"),
-        "6": (5, "加载 Music3 INT8 DiT"),
-        "7": (9, "加载 Music3 音频解码器"),
-        "13": (12, "编码音乐描述与歌词"),
-        "9": (15, "Music3 音频采样"),
-        "42": (92, "分块解码 Music3 音频"),
-        "127": (6, "加载 MiniMax H3 FP8 模型"),
+        "127": (6, "加载 MiniMax H3 模型"),
         "128": (8, "加载 Qwen3-VL 文本编码器"),
-        "142": (10, "加载 H3 SA 8-step LoRA"),
+        "142": (10, "加载 H3 Turbo LoRA"),
         "143": (12, "应用 H3 Sigma Shift"),
         "141": (10, "加载 H3 NSFW LoRA"),
-        "136": (12, "编码提示词与首尾帧"),
+        "136": (12, "编码提示词与参考帧"),
         "26": (27, "执行 H3 SA Latent 3D 放大"),
         "144": (38, "应用 H3 SA Sol-Attn / VDN-H3"),
         "171": (10, "加载数字人驱动音频"),
@@ -407,21 +401,58 @@ class ComfyUIH3Engine:
     def _execution_mode(job: dict[str, Any]) -> str:
         return job.get("request", {}).get("execution_mode") or "native"
 
-    def _load_workflow(self, variant: str, execution_mode: str = "native") -> dict[str, Any]:
+    EROS_CHECKPOINTS_BY_TIER: tuple[tuple[str, int, str], ...] = (
+        ("bf16", 46080, "10Eros_Max_8stepTurbo_v1.0_hybrid.safetensors"),
+        ("int8", 22528, "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors"),
+        ("w4a8-14gb", 0, "10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors"),
+    )
+
+    @classmethod
+    def choose_eros_checkpoint(
+        cls,
+        *,
+        vram_mib: int = 0,
+        available_unets: set[str] | None = None,
+        preferred_tier: str = "auto",
+    ) -> str:
+        tier_map = {tier: filename for tier, _, filename in cls.EROS_CHECKPOINTS_BY_TIER}
+        if preferred_tier in tier_map:
+            desired = tier_map[preferred_tier]
+        elif vram_mib >= 46080:
+            desired = tier_map["bf16"]
+        elif vram_mib >= 22528 or vram_mib <= 0:
+            desired = tier_map["int8"]
+        else:
+            desired = tier_map["w4a8-14gb"]
+        if available_unets:
+            if desired in available_unets:
+                return desired
+            for _, _, candidate in cls.EROS_CHECKPOINTS_BY_TIER:
+                if candidate in available_unets:
+                    return candidate
+            any_eros = next((name for name in sorted(available_unets) if "10eros" in name.lower()), "")
+            if any_eros:
+                return any_eros
+        return desired
+
+    def _load_workflow(self, variant: str, execution_mode: str = "native", steps: int | None = None) -> dict[str, Any]:
         workflow_paths = {
             ("fl2va-fp8", "native"): self.settings.comfy_workflow,
-            ("fl2va-fp8", "turbo-lora"): self.settings.comfy_turbo_workflow,
+            ("fl2va-fp8", "turbo-lora"): (
+                self.settings.comfy_turbo_4step_workflow if steps == 4 else self.settings.comfy_turbo_workflow
+            ),
             ("ref2va-fp8", "native"): self.settings.comfy_ref2va_workflow,
-            ("ref2va-fp8", "turbo-lora"): self.settings.comfy_ref2va_turbo_workflow,
+            ("ref2va-fp8", "turbo-lora"): (
+                self.settings.comfy_ref2va_turbo_4step_workflow if steps == 4 else self.settings.comfy_ref2va_turbo_workflow
+            ),
             ("ref2va-fp8", "dual-sampling"): self.settings.comfy_dual_sampling_workflow,
             ("fl2va-fp8", "h3-sa"): self.settings.comfy_sa_workflow,
             ("ref2va-fp8", "h3-sa"): self.settings.comfy_ref2va_sa_workflow,
             ("fl2va-fp8", "vdn-h3"): self.settings.comfy_vdn_workflow,
             ("ref2va-fp8", "vdn-h3"): self.settings.comfy_ref2va_vdn_workflow,
+            ("fl2va-fp8", "h3-nsfw"): self.settings.comfy_fl2va_nsfw_workflow,
             ("ref2va-fp8", "h3-nsfw"): self.settings.comfy_nsfw_workflow,
             ("ref2va-fp8", "digital-human"): self.settings.comfy_digital_human_workflow,
-            ("ref2va-fp8", "tts"): self.settings.comfy_tts_workflow,
-            ("music3-int8", "music3"): self.settings.comfy_music3_workflow,
         }
         try:
             workflow_path = workflow_paths[(variant, execution_mode)]
@@ -429,24 +460,20 @@ class ComfyUIH3Engine:
             raise ValueError(f"不支持的执行方案：{variant}/{execution_mode}") from exc
         workflow = None
         if self.workflow_registry is not None:
-            preset = self.workflow_registry.preset_for(variant, execution_mode, "generation")
+            preset = self.workflow_registry.preset_for(variant, execution_mode, "generation", steps=steps)
             if preset and isinstance(preset.get("workflow_json"), dict) and preset["workflow_json"]:
                 workflow = deepcopy(preset["workflow_json"])
         if workflow is None:
             if not workflow_path.exists():
                 raise FileNotFoundError(f"ComfyUI 工作流不存在：{workflow_path}")
             workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
-        if variant == "music3-int8":
-            required = {"3", "6", "7", "9", "10", "13", "15", "42", "92"}
-            missing = sorted(required.difference(workflow))
-            if missing:
-                raise ValueError(f"ComfyUI Music3 工作流缺少节点：{', '.join(missing)}")
-            return workflow
         required = {"92", "124", "125", "129", "136", "137"}
         if variant == "ref2va-fp8":
             required.discard("137")
         if execution_mode == "turbo-lora":
             required.update({"142", "143"})
+        if execution_mode == "h3-nsfw":
+            required.add("143")
         if execution_mode == "vdn-h3":
             required.add("144")
         if execution_mode in {"dual-sampling", "h3-sa"}:
@@ -455,12 +482,8 @@ class ComfyUIH3Engine:
                 required.discard("140")
             if execution_mode == "h3-sa" and variant == "fl2va-fp8":
                 required.add("137")
-        if execution_mode == "h3-nsfw":
-            required.add("141")
         if execution_mode == "digital-human":
             required.update({"137", "171", "172"})
-        if execution_mode == "tts":
-            required.update({"119", "120", "121", "127", "128"})
         missing = sorted(required.difference(workflow))
         if missing:
             raise ValueError(f"ComfyUI 工作流缺少节点：{', '.join(missing)}")
@@ -490,18 +513,10 @@ class ComfyUIH3Engine:
             uploaded.append(f"{stored_folder}/{stored_name}" if stored_folder else stored_name)
         return uploaded
 
-    @staticmethod
-    def _comfy_cuda_device(system_stats: dict[str, Any]) -> str:
-        for device in system_stats.get("devices", []):
-            if device.get("type") == "cuda" and isinstance(device.get("index"), int):
-                return f"cuda:{device['index']}"
-        raise RuntimeError("当前 ComfyUI 节点未报告 CUDA 设备，Music3 无法执行")
-
     def _build_workflow(
         self,
         job: dict[str, Any],
         input_names: list[str],
-        music3_device: str | None = None,
         context_video_name: str | None = None,
         context_latent_path: str | None = None,
         context_clip_index: int = 0,
@@ -580,27 +595,19 @@ class ComfyUIH3Engine:
             if isinstance(snapshot_graph, dict) and snapshot_graph:
                 workflow = deepcopy(snapshot_graph)
         if workflow is None:
-            workflow = self._load_workflow(variant, execution_mode)
+            workflow = self._load_workflow(variant, execution_mode, steps=int(request.get("steps") or 8))
+        if execution_mode == "h3-nsfw" and "127" in workflow:
+            resolved_eros = str(request.get("resolved_eros_unet") or "")
+            if resolved_eros:
+                workflow["127"]["inputs"]["unet_name"] = resolved_eros
         workflow["92"]["inputs"]["filename_prefix"] = f"minimax-studio-webui/{job['id']}"
-        if variant == "music3-int8":
-            if music3_device:
-                workflow["3"]["inputs"]["device"] = music3_device
-            workflow["13"]["inputs"].update(
-                caption=request["prompt"],
-                lyrics=request.get("lyrics") or "[Instrumental]",
-                seed=request["seed"],
-                max_duration=request["duration"],
-                force_duration=True,
-            )
-            workflow["9"]["inputs"].update(seed=request["seed"], steps=request["steps"])
-            return workflow
         workflow["124"]["inputs"]["steps"] = request["steps"]
         workflow["129"]["inputs"]["noise_seed"] = request["seed"]
         conditioning = workflow["136"]["inputs"]
         conditioning.update(
             prompt=request["prompt"],
-            width=32 if execution_mode == "tts" else request["width"],
-            height=32 if execution_mode == "tts" else request["height"],
+            width=request["width"],
+            height=request["height"],
             length=request["num_frames"],
         )
         if execution_mode == "vdn-h3":
@@ -1149,13 +1156,11 @@ class ComfyUIH3Engine:
             "https://", "wss://", 1
         )
         try:
-            music3 = self._variant(job) == "music3-int8"
             workflow_snapshot = job.get("workflow_snapshot") or job.get("request", {}).get("workflow_snapshot") or {}
             custom = workflow_snapshot.get("source") == "custom"
-            tts = not custom and self._execution_mode(job) == "tts"
             sa = self._execution_mode(job) == "h3-sa"
             vdn = self._execution_mode(job) == "vdn-h3"
-            progress(2, "准备 ComfyUI 自定义工作流" if custom else "准备 ComfyUI Music3 工作流" if music3 else "准备 ComfyUI H3 TTS 工作流" if tts else "准备 ComfyUI H3 SA 工作流" if sa else "准备 ComfyUI VDN-H3 工作流" if vdn else "准备 ComfyUI FP8 工作流")
+            progress(2, "准备 ComfyUI 自定义工作流" if custom else "准备 ComfyUI H3 SA 工作流" if sa else "准备 ComfyUI VDN-H3 工作流" if vdn else "准备 ComfyUI FP8 工作流")
             timeout = httpx.Timeout(30, connect=10)
             with httpx.Client(
                 base_url=self.comfy_url,
@@ -1170,7 +1175,6 @@ class ComfyUIH3Engine:
                         prompt_id,
                         progress,
                         cancelled,
-                        tts,
                         recovering=True,
                     )
                     progress(98, "回传 ComfyUI 生成产物")
@@ -1179,10 +1183,36 @@ class ComfyUIH3Engine:
                     return output
                 stats_response = client.get("/system_stats")
                 stats_response.raise_for_status()
-                input_names = [] if music3 else self._upload_inputs(client, job)
-                music3_device = self._comfy_cuda_device(stats_response.json()) if music3 else None
+                stats_payload = stats_response.json()
+                if not custom and self._execution_mode(job) == "h3-nsfw":
+                    vram_mib = 0
+                    for dev in stats_payload.get("devices") or []:
+                        vram_bytes = int(dev.get("vram_total") or 0)
+                        if vram_bytes > 0:
+                            vram_mib = max(vram_mib, vram_bytes // (1024 * 1024))
+                    available_unets: set[str] | None = None
+                    try:
+                        obj_resp = client.get("/object_info/UNETLoader")
+                        if obj_resp.status_code == 200:
+                            unet_opts = (
+                                (((obj_resp.json().get("UNETLoader") or {}).get("input") or {}).get("required") or {})
+                                .get("unet_name")
+                                or []
+                            )
+                            if unet_opts and isinstance(unet_opts[0], list):
+                                available_unets = {str(x) for x in unet_opts[0]}
+                    except Exception:
+                        available_unets = None
+                    preferred_tier = str(job.get("request", {}).get("eros_tier") or "auto")
+                    job["request"]["resolved_eros_unet"] = self.choose_eros_checkpoint(
+                        vram_mib=vram_mib,
+                        available_unets=available_unets,
+                        preferred_tier=preferred_tier,
+                    )
+                input_names = self._upload_inputs(client, job)
                 workflow = self._build_workflow(
-                    job, input_names, music3_device,
+                    job,
+                    input_names,
                     context_video_name=context_video_name,
                     context_latent_path=context_latent_path,
                     context_clip_index=context_clip_index,
@@ -1215,7 +1245,7 @@ class ComfyUIH3Engine:
                         client_id=client_id,
                     )
                     progress(4, f"已提交 ComfyUI 任务 {prompt_id[:8]}")
-                    history = self._wait_for_finished(socket, client, prompt_id, progress, cancelled, tts)
+                    history = self._wait_for_finished(socket, client, prompt_id, progress, cancelled)
                 if cancelled():
                     self._cancel_prompt(client, prompt_id)
                     raise InterruptedError("generation cancelled")
@@ -1338,9 +1368,7 @@ class ComfyUIH3Engine:
                 continue
             missing_since = None
             stage = (
-                "ComfyUI H3 TTS 工作流执行中"
-                if audio_only and prompt_id in running
-                else "ComfyUI FP8 工作流执行中"
+                "ComfyUI FP8 工作流执行中"
                 if prompt_id in running
                 else "等待 ComfyUI 执行"
             )
@@ -1422,13 +1450,11 @@ class ComfyUIH3Engine:
             if data.get("prompt_id") != prompt_id:
                 continue
             if event_type == "execution_start":
-                progress(5, "ComfyUI H3 TTS 工作流开始执行" if audio_only else "ComfyUI FP8 工作流开始执行")
+                progress(5, "ComfyUI FP8 工作流开始执行")
             elif event_type == "executing":
                 node = str(data.get("node"))
                 if node in self.NODE_STAGES:
                     percent, stage = self.NODE_STAGES[node]
-                    if audio_only and node == "92":
-                        stage = "保存音频产物"
                     progress(percent, stage)
                 elif node.isdigit() and int(node) >= 200:
                     progress(10, "加载 Ref2VA 参考素材")
@@ -1440,12 +1466,7 @@ class ComfyUIH3Engine:
                 value = int(data.get("value") or 0)
                 total = max(1, int(data.get("max") or 1))
                 percent = 15 + round(min(value, total) / total * 73)
-                progress(percent, f"TTS 音频采样 {value}/{total}" if audio_only else f"联合音视频采样 {value}/{total}")
-            elif event_type == "progress" and str(data.get("node")) == "9":
-                value = int(data.get("value") or 0)
-                total = max(1, int(data.get("max") or 1))
-                percent = 15 + round(min(value, total) / total * 73)
-                progress(percent, f"Music3 音频采样 {value}/{total}")
+                progress(percent, f"联合音视频采样 {value}/{total}")
             elif event_type == "execution_success":
                 for _ in range(10):
                     history = self._history(client, prompt_id)
@@ -1473,14 +1494,13 @@ class ComfyUIH3Engine:
             if isinstance(items, list):
                 candidates.extend(item for item in items if isinstance(item, dict))
         request = job.get("request", {})
-        default_media_type = "audio" if self._variant(job) == "music3-int8" or self._execution_mode(job) == "tts" else "video"
-        media_type = str(workflow_snapshot.get("media_type") or request.get("media_type") or default_media_type)
+        media_type = str(workflow_snapshot.get("media_type") or request.get("media_type") or "video")
         allowed_suffixes = {
             "video": {".mp4", ".webm", ".mov", ".mkv"},
             "audio": {".flac", ".wav", ".mp3", ".m4a", ".ogg", ".aac"},
             "image": {".png", ".jpg", ".jpeg", ".webp", ".gif"},
         }
-        audio_only = media_type == "audio" if custom else self._variant(job) == "music3-int8" or self._execution_mode(job) == "tts"
+        audio_only = media_type == "audio"
         expected_suffix = ".flac" if audio_only else ".mp4"
         result_item = next(
             (
