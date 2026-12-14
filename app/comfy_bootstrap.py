@@ -130,25 +130,29 @@ class BuiltinComfyManager:
         return candidate
 
     def find_python(self, comfy_root: Path) -> Path | None:
-        candidates = [
-            _venv_python_path(comfy_root / ".venv"),
-            _venv_python_path(comfy_root.parent / ".venv"),
-            _venv_python_path(comfy_root / "venv"),
-            _venv_python_path(comfy_root.parent / "venv"),
-            comfy_root / "python_embeded" / "python.exe",
-            comfy_root.parent / "python_embeded" / "python.exe",
-        ]
-        for base in (comfy_root, comfy_root.parent):
+        def _dir_candidates(base: Path) -> list[Path]:
+            items = [
+                _venv_python_path(base / ".venv"),
+                _venv_python_path(base / "venv"),
+                base / "python_embeded" / "python.exe",
+            ]
             try:
                 for extra in sorted(base.glob(".venv-*")):
                     if extra.is_dir():
-                        candidates.append(_venv_python_path(extra))
+                        items.append(_venv_python_path(extra))
             except OSError:
-                continue
-        for candidate in candidates:
-            if candidate.is_file():
+                pass
+            return items
+
+        existing = [
+            candidate
+            for candidate in (*_dir_candidates(comfy_root), *_dir_candidates(comfy_root.parent))
+            if candidate.is_file()
+        ]
+        for candidate in existing:
+            if self._python_has_torch(candidate):
                 return candidate
-        return None
+        return existing[0] if existing else None
 
     def _python_has_torch(self, python_bin: Path) -> bool:
         if not python_bin.is_file():
