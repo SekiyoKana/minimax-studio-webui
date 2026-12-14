@@ -138,6 +138,13 @@ class BuiltinComfyManager:
             comfy_root / "python_embeded" / "python.exe",
             comfy_root.parent / "python_embeded" / "python.exe",
         ]
+        for base in (comfy_root, comfy_root.parent):
+            try:
+                for extra in sorted(base.glob(".venv-*")):
+                    if extra.is_dir():
+                        candidates.append(_venv_python_path(extra))
+            except OSError:
+                continue
         for candidate in candidates:
             if candidate.is_file():
                 return candidate

@@ -863,10 +863,21 @@ def node_url_is_local(url: str) -> bool:
     return bool(host) and host in LOCAL_NODE_HOSTS
 
 
+def _configured_external_comfy_root() -> Path | None:
+    for base in (settings.comfy_output_dir, settings.comfy_input_dir):
+        try:
+            candidate = Path(base).parent
+            if (candidate / "main.py").is_file() and (candidate / "comfy").is_dir():
+                return candidate.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def _is_builtin_comfy_path(launch_path: str) -> bool:
     cleaned = (launch_path or "").strip()
     if not cleaned:
-        return True
+        return _configured_external_comfy_root() is None
     try:
         resolved = builtin_comfy.resolve_comfy_root(cleaned).resolve()
         resolved.relative_to(builtin_comfy.base_dir.resolve())
@@ -876,16 +887,23 @@ def _is_builtin_comfy_path(launch_path: str) -> bool:
 
 
 def _resolve_target_comfy_root(node_id: str | None = None) -> tuple[str, Path]:
+    ext_root = _configured_external_comfy_root()
     if node_id:
         row = node_registry.get(node_id)
         if not row:
             raise HTTPException(status_code=404, detail="推理节点不存在")
-        lp = str(row.get("launch_path") or "")
+        lp = str(row.get("launch_path") or "").strip()
+        if not lp and ext_root is not None:
+            return str(ext_root), ext_root
         return lp, builtin_comfy.resolve_comfy_root(lp)
     for row in node_registry.list(enabled_only=False):
         if row.get("provider") == "comfyui" and node_url_is_local(str(row.get("url") or "")):
-            lp = str(row.get("launch_path") or "")
+            lp = str(row.get("launch_path") or "").strip()
+            if not lp and ext_root is not None:
+                return str(ext_root), ext_root
             return lp, builtin_comfy.resolve_comfy_root(lp)
+    if ext_root is not None:
+        return str(ext_root), ext_root
     return "", builtin_comfy.default_comfy_root
 
 
@@ -912,7 +930,15 @@ def _prepare_node_for_job(
     node_url = str(getattr(node_config, "url", None) or node_config.get("url") or "")
     node_row = node_registry.get(node_id) or {}
     raw_launch_path = str(node_row.get("launch_path") or "").strip()
+    ext_root = _configured_external_comfy_root()
     is_builtin = _is_builtin_comfy_path(raw_launch_path)
+
+    already_online = False
+    try:
+        probe_node(node_config)
+        already_online = True
+    except Exception:
+        already_online = False
 
     wf_classes: set[str] | None = None
     snap_graph = (job.get("workflow_snapshot") or {}).get("workflow_json")
@@ -924,7 +950,7 @@ def _prepare_node_for_job(
         }
 
     nodes_changed = False
-    if is_builtin:
+    if is_builtin and not (already_online and not local_comfy.status(node_id).get("managed")):
         boot = builtin_comfy.ensure_installed(
             raw_launch_path,
             workflow_classes=wf_classes,
@@ -934,7 +960,7 @@ def _prepare_node_for_job(
         effective_launch_path = str(boot["comfy_root"])
         nodes_changed = bool(boot.get("nodes_changed"))
     else:
-        effective_launch_path = raw_launch_path
+        effective_launch_path = raw_launch_path or (str(ext_root) if ext_root is not None else "")
 
     comfy_root = builtin_comfy.resolve_comfy_root(effective_launch_path)
     hw = detect_hardware(settings.data_dir)
@@ -1054,7 +1080,9 @@ async def start_local_comfy_node(node_id: str):
     node = _local_comfy_node(node_id)
     raw_launch_path = str(node.get("launch_path") or "")
     extra_args: list[str] | None = None
-    if _is_builtin_comfy_path(raw_launch_path):
+    if raw_launch_path == "" and (ext_root := _configured_external_comfy_root()) is not None:
+        raw_launch_path = str(ext_root)
+    elif _is_builtin_comfy_path(raw_launch_path):
         try:
             boot = await asyncio.to_thread(
                 builtin_comfy.ensure_installed,
