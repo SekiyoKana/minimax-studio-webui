@@ -166,6 +166,83 @@ ENGLISH_ERRORS: dict[str, str] = {
     "仅允许局域网或 Tailscale 设备配对": "Only LAN or Tailscale devices may pair with this host",
     "无痕任务仅支持在本机推理节点执行": "Incognito tasks can only run on local inference nodes",
     "桌面应用仅允许本机或已配对互联设备访问": "Desktop mode only allows local access or paired devices",
+    "桌面应用仅允许本机访问普通接口": "Desktop mode only allows local access to standard endpoints",
+    "用户名需为 2 至 40 个字符（支持中英文、数字、下划线、点与连字符）": "Username must be 2 to 40 characters (letters, digits, underscores, dots, and hyphens)",
+    "密码长度必须为 4 至 128 个字符": "Password must be 4 to 128 characters",
+    "清理范围无效": "Invalid cleanup scope",
+    "文件夹名称长度必须为 1 至 80 个字符": "Folder name must be 1 to 80 characters",
+    "文件夹名称已存在": "A folder with this name already exists",
+    "本机名称长度必须为 1 至 80 个字符": "Device name must be 1 to 80 characters",
+    "互联断开策略无效": "Invalid disconnect policy",
+    "私密模型版本配置无效": "Invalid private model tier setting",
+    "加密密钥长度必须为 8 至 256 个字符": "Encryption key must be 8 to 256 characters",
+    "AI 服务配置长度超出限制": "AI service configuration exceeds length limit",
+    "API Key 长度不能超过 2000 个字符": "API Key cannot exceed 2000 characters",
+    "互联设备 ID 无效": "Invalid paired device ID",
+    "必须填写 RunningHub 官方 HTTPS 地址": "Enter an official RunningHub HTTPS URL",
+    "RunningHub 地址中未找到可识别的工作流或 AI 应用 ID": "Could not find a valid workflow or AI App ID in the RunningHub URL",
+    "节点 ID 只能包含字母、数字、点、下划线和连字符": "Node ID can only contain letters, digits, dots, underscores, and hyphens",
+    "auto 是保留节点 ID": "'auto' is a reserved node ID",
+    "节点名称长度必须为 1 至 120 个字符": "Node name must be 1 to 120 characters",
+    "节点类型必须为 comfyui 或 runninghub": "Node provider must be comfyui or runninghub",
+    "RunningHub API 节点必须填写 API Key": "A RunningHub API node requires an API Key",
+    "RunningHub API 节点必须填写工作流或 AI 应用地址": "A RunningHub API node requires a workflow or AI App URL",
+    "RunningHub API 最大并发数必须为 1 至 64": "Maximum RunningHub API concurrency must be between 1 and 64",
+    "ComfyUI 启动路径不能超过 1000 个字符": "ComfyUI launch path cannot exceed 1000 characters",
+    "API 地址必须是有效的 HTTP(S) URL": "API URL must be a valid HTTP(S) URL",
+    "节点 ID 已存在": "Node ID already exists",
+    "互联地址必须是有效的 HTTP(S) 地址": "Peer URL must be a valid HTTP(S) URL",
+    "互联地址不能包含账号、查询参数或片段": "Peer URL cannot contain credentials, query parameters, or fragments",
+    "互联地址只能包含主机和端口": "Peer URL must contain only host and port",
+    "互联地址必须指向局域网、回环或 Tailscale 地址": "Peer URL must point to a LAN, loopback, or Tailscale address",
+    "互联地址无法解析": "Could not resolve peer URL",
+    "远端设备拒绝了互联请求": "The remote device rejected the pairing request",
+    "远端设备地址不可用": "Remote device address is unavailable",
+    "远端素材不可用": "Remote asset is unavailable",
+    "远端返回数据格式无效": "Invalid response format from remote device",
+    "无法连接远端设备": "Could not connect to the remote device",
+    "无痕模式任务不支持提交到远程互联节点": "Incognito tasks cannot be submitted to remote paired nodes",
+    "实验性功能「绑定本地 ComfyUI 服务」未开启": "Experimental feature 'Bind local ComfyUI service' is disabled",
+    "仅本机 ComfyUI 节点支持本地启动和关闭": "Only local ComfyUI nodes can be started or stopped locally",
+    "仅本机环境的 ComfyUI 节点支持接管": "Only local ComfyUI nodes can be managed",
+    "目标节点必须为数组": "Target nodes must be an array",
+    "至少选择一个 ComfyUI 节点，最多选择 32 个": "Select between 1 and 32 ComfyUI nodes",
+    "ComfyUI 节点不能重复": "ComfyUI nodes cannot be duplicated",
+    "目标 ComfyUI 节点不存在或已删除": "Target ComfyUI node does not exist or was deleted",
+    "节点已删除，远端副本未清理": "Node was deleted; remote copy was not cleaned up",
+    "未配置 ComfyUI 启动路径，请先在节点编辑中填写 ComfyUI 目录或 main.py 路径": "ComfyUI launch path is not configured; enter the ComfyUI folder or main.py path in the node editor first",
+    "应用正在退出，已取消启动本地 ComfyUI": "Application is shutting down; cancelled local ComfyUI startup",
+    "该 ComfyUI 不是由本应用启动的，无法从应用内关闭，请手动关闭后重试": "This ComfyUI instance was started externally and cannot be stopped from Studio; stop it manually and retry",
+    "没有找到可用的 Python 环境：节点目录下未发现私有环境（venv/.venv/env），也没有找到全局 Python。请安装 Python 或在节点目录创建虚拟环境": "No usable Python runtime found: neither a private environment (venv/.venv/env) nor a global Python installation was detected",
+    "内置 ComfyUI 核心压缩包 SHA-256 校验失败": "Built-in ComfyUI core archive SHA-256 checksum mismatch",
+    "工作流名称长度必须为 1 至 120 个字符": "Workflow name must be 1 to 120 characters",
+    "工作流 JSON 必须是非空 ComfyUI API 格式对象": "Workflow JSON must be a non-empty ComfyUI API-format object",
+    "工作流 JSON 包含无法保存的值": "Workflow JSON contains values that cannot be saved",
+    "工作流 JSON 不能超过 5 MB": "Workflow JSON cannot exceed 5 MB",
+    "工作流节点格式无效": "Invalid workflow node format",
+    "通用字段映射包含不支持的字段": "Common field mappings contain unsupported fields",
+    "静态输入必须是节点 ID 到 inputs 的对象": "Static inputs must map node IDs to inputs objects",
+    "参考素材映射最多支持 45 项": "Up to 45 reference mappings are supported",
+    "参考素材映射格式无效": "Invalid reference mapping format",
+    "参考素材映射需要 image、video 或 audio 类型及 1 至 15 的序号": "Reference mappings require image, video, or audio and an index from 1 to 15",
+    "结果节点不存在": "Result node does not exist",
+    "结果媒体类型必须为 image、video 或 audio": "Result media type must be image, video, or audio",
+    "结果节点需要包含 filename_prefix 输入": "Result node must include a filename_prefix input",
+    "结果节点 filename_prefix 不能使用连接输入": "Result node filename_prefix cannot be a linked input",
+    "filename_prefix 由系统生成，不能配置其他映射": "filename_prefix is system-generated and cannot be mapped",
+    "內置预设仅允许修改生成区显示状态": "Only the composer visibility of a built-in preset can be changed",
+    "推理节点配置已变更": "Inference node configuration changed",
+    "自定义工作流 ID 格式无效": "Invalid custom workflow ID format",
+    "仅支持同步自定义工作流": "Only custom workflows can be synced",
+    "自定义 ComfyUI 工作流不能同步到 RunningHub 节点": "Custom ComfyUI workflows cannot be synced to RunningHub nodes",
+    "ComfyUI 服务器副本校验失败，内容哈希不一致": "ComfyUI server workflow verification failed: hash mismatch",
+    "RunningHub AI 应用未返回输入参数定义": "RunningHub AI App returned no input parameter definitions",
+    "RunningHub AI 应用参数定义为空": "RunningHub AI App parameter definitions are empty",
+    "RunningHub 工作流未包含可识别的输入参数": "RunningHub workflow contains no recognizable input parameters",
+    "RunningHub 参数必须是对象": "RunningHub parameters must be an object",
+    "RunningHub 素材清单与上传结果不一致": "RunningHub reference manifest does not match uploaded files",
+    "参考素材清单与文件不一致": "Reference manifest does not match uploaded files",
+    "超分任务仅支持图片或视频输入": "Upscale tasks only support image or video inputs",
 }
 
 DURATION_LABELS = {
@@ -247,6 +324,118 @@ def _translate_pattern(message: str) -> str | None:
     match = re.fullmatch(r"远程任务取消失败：(.+)", message)
     if match:
         return f"Failed to cancel the remote task: {match.group(1)}"
+    match = re.fullmatch(r"内置 ComfyUI 环境准备失败：([\s\S]+)", message)
+    if match:
+        inner = translate_api_detail(match.group(1), "en")
+        return f"Built-in ComfyUI environment setup failed: {inner}"
+    match = re.fullmatch(r"缺少内置 ComfyUI 核心包：(.+)", message)
+    if match:
+        return f"Missing built-in ComfyUI core archive: {match.group(1)}"
+    match = re.fullmatch(r"节点压缩包校验失败：(.+)", message)
+    if match:
+        return f"Node archive checksum verification failed: {match.group(1)}"
+    match = re.fullmatch(r"Python 虚拟环境创建失败：(.+)", message)
+    if match:
+        return f"Failed to create Python virtual environment: {match.group(1)}"
+    match = re.fullmatch(r"未找到 Python 3\.11，且当前平台 (.+) 不支持自动下载独立运行时，请先安装 Python 3\.11", message)
+    if match:
+        return f"Python 3.11 not found and standalone runtime download is unsupported on {match.group(1)}; install Python 3.11 first"
+    match = re.fullmatch(r"无法准备独立 Python 3\.11 管理工具（uv）：([\s\S]+)", message)
+    if match:
+        return f"Failed to prepare standalone Python 3.11 manager (uv): {match.group(1)}"
+    match = re.fullmatch(r"磁盘可用空间不足：按需下载模型需约 ([0-9.]+) GiB，当前仅剩 ([0-9.]+) GiB", message)
+    if match:
+        return f"Insufficient disk space: model download requires ~{match.group(1)} GiB, only {match.group(2)} GiB free"
+    match = re.fullmatch(r"模型 (.+) 未配置可用的下载源", message)
+    if match:
+        return f"No download mirror configured for model {match.group(1)}"
+    match = re.fullmatch(r"模型 SHA-256 校验失败：(.+)", message)
+    if match:
+        return f"Model SHA-256 checksum failed: {match.group(1)}"
+    match = re.fullmatch(r"无法下载模型 (.+)：([\s\S]+)", message)
+    if match:
+        return f"Failed to download model {match.group(1)}: {match.group(2)}"
+    match = re.fullmatch(r"ComfyUI 启动路径不存在：(.+)", message)
+    if match:
+        return f"ComfyUI launch path does not exist: {match.group(1)}"
+    match = re.fullmatch(r"启动路径需要是 ComfyUI 目录或 main\.py 文件：(.+)", message)
+    if match:
+        return f"Launch path must be a ComfyUI directory or main.py file: {match.group(1)}"
+    match = re.fullmatch(r"目录中没有找到 ComfyUI 的 main\.py：(.+)", message)
+    if match:
+        return f"main.py not found in ComfyUI directory: {match.group(1)}"
+    match = re.fullmatch(r"目标节点不存在、已停用或不是 ComfyUI 节点：(.+)", message)
+    if match:
+        return f"Target node does not exist, is disabled, or is not a ComfyUI node: {match.group(1)}"
+    match = re.fullmatch(r"节点 (.+) 缺少 class_type 或 inputs", message)
+    if match:
+        return f"Node {match.group(1)} is missing class_type or inputs"
+    match = re.fullmatch(r"节点输入不存在：(.+)", message)
+    if match:
+        return f"Node input does not exist: {match.group(1)}"
+    match = re.fullmatch(r"不能覆盖已连接的节点输入：(.+)", message)
+    if match:
+        return f"Cannot override a linked node input: {match.group(1)}"
+    match = re.fullmatch(r"多个配置映射到同一节点输入：(.+)", message)
+    if match:
+        return f"Multiple mappings target the same node input: {match.group(1)}"
+    match = re.fullmatch(r"字段映射格式无效：(.+)", message)
+    if match:
+        return f"Invalid field mapping format: {match.group(1)}"
+    match = re.fullmatch(r"静态输入节点无效：(.+)", message)
+    if match:
+        return f"Invalid static input node: {match.group(1)}"
+    match = re.fullmatch(r"参考素材映射重复：(\w+) ([0-9]+)", message)
+    if match:
+        return f"Duplicate reference mapping: {_kind(match.group(1))} #{match.group(2)}"
+    match = re.fullmatch(r"参考素材槽位无效：(.+)", message)
+    if match:
+        return f"Invalid reference slot: {match.group(1)}"
+    match = re.fullmatch(r"槽位 (.+) 只接受 (\w+) 类型的参考素材", message)
+    if match:
+        return f"Slot {match.group(1)} only accepts {_kind(match.group(2))} references"
+    match = re.fullmatch(r"参考素材槽位节点不存在：(.+)", message)
+    if match:
+        return f"Reference slot node does not exist: {match.group(1)}"
+    match = re.fullmatch(r"(\w+) 参考素材映射序号必须从 1 连续递增", message)
+    if match:
+        return f"{_kind(match.group(1)).capitalize()} reference mapping indices must start at 1 without gaps"
+    match = re.fullmatch(r"节点正在执行任务或存在定向排队任务：(.+)", message)
+    if match:
+        return f"Node is currently running or has targeted queued tasks: {match.group(1)}"
+    match = re.fullmatch(r"RunningHub 参数不存在：(.+)", message)
+    if match:
+        return f"Unknown RunningHub parameter(s): {match.group(1)}"
+    match = re.fullmatch(r"RunningHub 参数 (.+) 的取值无效", message)
+    if match:
+        return f"Invalid value for RunningHub parameter {match.group(1)}"
+    match = re.fullmatch(r"RunningHub 参数 (.+) 不能低于 (.+)", message)
+    if match:
+        return f"RunningHub parameter {match.group(1)} must be at least {match.group(2)}"
+    match = re.fullmatch(r"RunningHub 参数 (.+) 不能高于 (.+)", message)
+    if match:
+        return f"RunningHub parameter {match.group(1)} must be at most {match.group(2)}"
+    match = re.fullmatch(r"RunningHub 参数 (.+) 为必填项", message)
+    if match:
+        return f"RunningHub parameter {match.group(1)} is required"
+    match = re.fullmatch(r"RunningHub 素材字段无效：(.+)", message)
+    if match:
+        return f"Invalid RunningHub media field: {match.group(1)}"
+    match = re.fullmatch(r"RunningHub 工作流没有可用的(.+)输入字段", message)
+    if match:
+        return f"RunningHub workflow has no available {_kind(match.group(1))} input field"
+    match = re.fullmatch(r"RunningHub 素材字段重复：(.+)", message)
+    if match:
+        return f"Duplicate RunningHub media field: {match.group(1)}"
+    match = re.fullmatch(r"RunningHub 素材字段 (.+) 为必填项", message)
+    if match:
+        return f"RunningHub media field {match.group(1)} is required"
+    match = re.fullmatch(r"上游 AI 服务返回 ([0-9]+): ([\s\S]+)", message)
+    if match:
+        return f"Upstream AI service returned {match.group(1)}: {match.group(2)}"
+    match = re.fullmatch(r"无法连接 AI 服务：([\s\S]+)", message)
+    if match:
+        return f"Could not connect to AI service: {match.group(1)}"
     return None
 
 

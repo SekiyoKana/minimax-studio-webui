@@ -830,7 +830,7 @@ body.sidebar-resizing * { cursor: col-resize !important; }
 @media (max-width: 1120px) {
   .assistant-message::before { left: calc((100vw - var(--asset-sidebar-width) - min(960px, 100vw - 292px)) / -2); width: calc(100vw - var(--asset-sidebar-width)); }
   .asset-grid { --asset-card-width: 116px; gap: 7px; padding-right: 10px; padding-left: 10px; }
-  label.compact-control[title="采样步数"] { display: none; }
+  #stepsControl, label.compact-control[title="采样步数"] { display: none; }
 }
 
 @media (max-width: 860px) {

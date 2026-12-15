@@ -180,11 +180,17 @@ class LocalStateStore:
 
     def asset_folders(self, owner_user_id: str = "") -> list[dict[str, Any]]:
         with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
-                "WHERE owner_user_id = ? ORDER BY created_at, name",
-                (owner_user_id,),
-            ).fetchall()
+            if owner_user_id:
+                rows = connection.execute(
+                    "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
+                    "WHERE owner_user_id IN ('', ?) ORDER BY created_at, name",
+                    (owner_user_id,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
+                    "WHERE owner_user_id = '' ORDER BY created_at, name"
+                ).fetchall()
         return [dict(row) for row in rows]
 
     def asset_folder(self, folder_id: str, owner_user_id: str | None = None) -> dict[str, Any] | None:
@@ -194,11 +200,17 @@ class LocalStateStore:
                     "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders WHERE id = ?",
                     (folder_id,),
                 ).fetchone()
+            elif owner_user_id:
+                row = connection.execute(
+                    "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
+                    "WHERE id = ? AND owner_user_id IN ('', ?)",
+                    (folder_id, owner_user_id),
+                ).fetchone()
             else:
                 row = connection.execute(
                     "SELECT id, name, owner_user_id, created_at, updated_at FROM asset_folders "
-                    "WHERE id = ? AND owner_user_id = ?",
-                    (folder_id, owner_user_id),
+                    "WHERE id = ? AND owner_user_id = ''",
+                    (folder_id,),
                 ).fetchone()
         return dict(row) if row else None
 
@@ -231,10 +243,15 @@ class LocalStateStore:
                 found = connection.execute(
                     "SELECT owner_user_id FROM asset_folders WHERE id = ?", (folder_id,)
                 ).fetchone()
+            elif owner_user_id:
+                found = connection.execute(
+                    "SELECT owner_user_id FROM asset_folders WHERE id = ? AND owner_user_id IN ('', ?)",
+                    (folder_id, owner_user_id),
+                ).fetchone()
             else:
                 found = connection.execute(
-                    "SELECT owner_user_id FROM asset_folders WHERE id = ? AND owner_user_id = ?",
-                    (folder_id, owner_user_id),
+                    "SELECT owner_user_id FROM asset_folders WHERE id = ? AND owner_user_id = ''",
+                    (folder_id,),
                 ).fetchone()
             if not found:
                 raise KeyError(folder_id)
@@ -258,10 +275,15 @@ class LocalStateStore:
                 result = connection.execute(
                     "DELETE FROM asset_folders WHERE id = ?", (folder_id,)
                 )
+            elif owner_user_id:
+                result = connection.execute(
+                    "DELETE FROM asset_folders WHERE id = ? AND owner_user_id IN ('', ?)",
+                    (folder_id, owner_user_id),
+                )
             else:
                 result = connection.execute(
-                    "DELETE FROM asset_folders WHERE id = ? AND owner_user_id = ?",
-                    (folder_id, owner_user_id),
+                    "DELETE FROM asset_folders WHERE id = ? AND owner_user_id = ''",
+                    (folder_id,),
                 )
         return result.rowcount > 0
 

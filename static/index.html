@@ -27,14 +27,14 @@
         } catch (error) { /* storage disabled */ }
       })();
     </script>
-    <link rel="stylesheet" href="/assets/styles.css?v=69&rev=79">
-    <link rel="stylesheet" href="/assets/design.css?v=63">
+    <link rel="stylesheet" href="/assets/styles.css?v=70&rev=80">
+    <link rel="stylesheet" href="/assets/design.css?v=64">
     <link rel="stylesheet" href="/assets/skins/skins.css?v=10">
     <link rel="stylesheet" href="/assets/dropdown.css?v=4">
     <script id="lucideScript" src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" async></script>
     <script src="/assets/dropdown.js?v=4" defer></script>
     <script src="/assets/motion.js?v=4" defer></script>
-    <script src="/assets/app.js?v=126&rev=138&upscale=1" defer></script>
+    <script src="/assets/app.js?v=127&rev=139&upscale=1" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#conversationFeed">跳到对话</a>
@@ -125,7 +125,7 @@
 
         <form class="composer" id="generationForm" novalidate>
           <div class="edit-banner" id="editBanner" hidden>
-            <span><i data-lucide="pencil"></i>正在修改排队任务</span>
+            <span><i data-lucide="pencil"></i><b id="editBannerText">正在修改排队任务</b></span>
             <button type="button" id="exitEdit">退出修改</button>
           </div>
 
@@ -693,7 +693,7 @@
     <div class="modal-overlay account-gate-modal" id="accountGateModal" hidden>
       <section class="settings-dialog account-gate-dialog" role="dialog" aria-modal="true" aria-labelledby="accountGateTitle">
         <header class="settings-header">
-          <div><span class="settings-mark"><i data-lucide="user-round-check"></i></span><div><h2 id="accountGateTitle">选择访问身份</h2><p id="accountGateSubtitle">登录账户后生成内容仅对自己可见；不登录则仅显示无账户归属的文件</p></div></div>
+          <div><span class="settings-mark"><i data-lucide="user-round-check"></i></span><div><h2 id="accountGateTitle">选择访问身份</h2><p id="accountGateSubtitle">登录账户后生成的私有内容仅对自己可见，公共无归属资源对所有人可见</p></div></div>
           <button class="icon-button" id="closeAccountGate" type="button" title="关闭" aria-label="关闭" hidden><i data-lucide="x"></i></button>
         </header>
         <div class="settings-body account-gate-body">
@@ -702,7 +702,7 @@
               <span class="account-avatar"><i data-lucide="user-round"></i></span>
               <div>
                 <strong id="accountActiveName"></strong>
-                <small id="accountActiveRole">已登录账户 · 仅显示该账户私有内容</small>
+                <small id="accountActiveRole">已登录账户 · 新生成内容仅对当前账户可见，同时可查看公共无归属文件</small>
               </div>
             </div>
             <div class="account-active-actions">
@@ -724,7 +724,7 @@
               <p class="settings-error" id="accountAuthError" role="alert"></p>
               <div class="account-gate-actions">
                 <button class="primary" id="accountSubmitButton" type="submit"><i data-lucide="log-in"></i><span id="accountSubmitLabel">登录并进入工作台</span></button>
-                <button id="accountContinueGuest" type="button"><i data-lucide="user-x"></i><span id="accountGuestLabel">不登录，直接进入（仅可见无账户归属文件）</span></button>
+                <button id="accountContinueGuest" type="button"><i data-lucide="user-x"></i><span id="accountGuestLabel">不登录，直接进入（显示公共无归属文件）</span></button>
               </div>
             </form>
           </div>

@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -117,6 +118,11 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static String tr(String zh, String en) {
+        String lang = Locale.getDefault().getLanguage();
+        return (lang != null && lang.toLowerCase(Locale.ROOT).startsWith("zh")) ? zh : en;
+    }
+
     private String ensureClientDeviceId() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String existing = prefs.getString(PREF_CLIENT_DEVICE_ID, "");
@@ -179,8 +185,8 @@ public final class MainActivity extends Activity {
     private void startDiscovery(final boolean autoConnectIfPaired) {
         if (!scanInProgress.compareAndSet(false, true)) return;
         scanButton.setEnabled(false);
-        scanButton.setText("扫描中…");
-        discoveryStatusText.setText("正在扫描局域网与 Tailscale 可用客户端…");
+        scanButton.setText(R.string.scan_button_scanning);
+        discoveryStatusText.setText(R.string.discovery_scanning);
 
         final Map<String, PairedStudio> pairedMap = loadPairedStudios();
         final String lastUrl = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_SERVER, "");
@@ -208,7 +214,7 @@ public final class MainActivity extends Activity {
             mainHandler.post(() -> {
                 scanInProgress.set(false);
                 scanButton.setEnabled(true);
-                scanButton.setText("重新扫描");
+                scanButton.setText(R.string.scan_button_rescan);
                 renderDiscoveredStudios(discovered);
                 if (targetAuto != null) {
                     savePairedStudio(new PairedStudio(
@@ -219,7 +225,7 @@ public final class MainActivity extends Activity {
                     ));
                     Toast.makeText(
                             MainActivity.this,
-                            "已自动连接：" + targetAuto.machineName + (targetAuto.viaTailscale ? " (Tailscale)" : " (局域网)"),
+                            tr("已自动连接：", "Auto-connected: ") + targetAuto.machineName + (targetAuto.viaTailscale ? " (Tailscale)" : tr(" (局域网)", " (LAN)")),
                             Toast.LENGTH_SHORT
                     ).show();
                     connectToPairedStudio(targetAuto.baseUrl, targetAuto.accessToken);
@@ -231,14 +237,20 @@ public final class MainActivity extends Activity {
     private void renderDiscoveredStudios(List<DiscoveredStudio> studios) {
         discoveredStudiosContainer.removeAllViews();
         if (studios == null || studios.isEmpty()) {
-            discoveryStatusText.setText("未自动发现客户端，可确认多端互联已开启或手动输入地址");
+            discoveryStatusText.setText(tr(
+                    "未自动发现客户端，可确认多端互联已开启或手动输入地址",
+                    "No clients discovered automatically; ensure Device Sharing is enabled or enter a URL manually"
+            ));
             return;
         }
         int enabledCount = 0;
         for (DiscoveredStudio s : studios) {
             if (s.sharingEnabled) enabledCount++;
         }
-        discoveryStatusText.setText("发现 " + studios.size() + " 台客户端（" + enabledCount + " 台已开启多端互联）");
+        discoveryStatusText.setText(tr(
+                "发现 " + studios.size() + " 台客户端（" + enabledCount + " 台已开启多端互联）",
+                "Found " + studios.size() + " client(s) (" + enabledCount + " sharing enabled)"
+        ));
 
         int padH = dp(14);
         int padV = dp(11);
@@ -255,10 +267,10 @@ public final class MainActivity extends Activity {
             card.setLayoutParams(lp);
 
             TextView title = new TextView(this);
-            String netTag = studio.viaTailscale ? "Tailscale" : "局域网";
+            String netTag = studio.viaTailscale ? "Tailscale" : tr("局域网", "LAN");
             String stateTag = !studio.sharingEnabled
-                    ? "未开启多端互联"
-                    : (studio.paired ? "已配对 · 点击直接连接" : "已开启互联 · 需输入配对码");
+                    ? tr("未开启多端互联", "Device Sharing off")
+                    : (studio.paired ? tr("已配对 · 点击直接连接", "Paired · Tap to connect") : tr("已开启互联 · 需输入配对码", "Sharing on · Pairing code required"));
             title.setText(studio.machineName + " · " + netTag);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -275,7 +287,10 @@ public final class MainActivity extends Activity {
             card.setOnClickListener(v -> {
                 serverAddress.setText(studio.baseUrl);
                 if (!studio.sharingEnabled) {
-                    connectionMessage.setText("「" + studio.machineName + "」尚未开启多端互联，请先在该客户端右上角「多端互联」中开启。");
+                    connectionMessage.setText(tr(
+                            "「" + studio.machineName + "」尚未开启多端互联，请先在该客户端右上角「多端互联」中开启。",
+                            "\"" + studio.machineName + "\" has not enabled Device Sharing yet; enable it in the top toolbar first."
+                    ));
                     return;
                 }
                 if (studio.paired && !studio.accessToken.isEmpty()) {
@@ -287,7 +302,10 @@ public final class MainActivity extends Activity {
                     ));
                     connectToPairedStudio(studio.baseUrl, studio.accessToken);
                 } else {
-                    connectionMessage.setText("已选择「" + studio.machineName + "」，请输入客户端显示的 6 位配对码完成连接。");
+                    connectionMessage.setText(tr(
+                            "已选择「" + studio.machineName + "」，请输入客户端显示的 6 位配对码完成连接。",
+                            "Selected \"" + studio.machineName + "\"; enter its 6-digit pairing code to connect."
+                    ));
                     pairingCodeInput.requestFocus();
                 }
             });
@@ -324,7 +342,7 @@ public final class MainActivity extends Activity {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, target));
                     } catch (ActivityNotFoundException ignored) {
-                        Toast.makeText(MainActivity.this, "没有可打开此链接的应用", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, tr("没有可打开此链接的应用", "No app available to open this link"), Toast.LENGTH_SHORT).show();
                     }
                 }
                 return true;
@@ -338,7 +356,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    showConnectionPanel("连接已断开，正在重新扫描可用客户端…");
+                    showConnectionPanel(tr("连接已断开，正在重新扫描可用客户端…", "Connection lost; rescanning available clients…"));
                     startDiscovery(true);
                 }
             }
@@ -348,10 +366,16 @@ public final class MainActivity extends Activity {
                 if (request.isForMainFrame() && response.getStatusCode() >= 400) {
                     int code = response.getStatusCode();
                     if (code == 401 || code == 403) {
-                        showConnectionPanel("客户端未开启多端互联或配对已撤销（HTTP " + code + "），请重新配对。");
+                        showConnectionPanel(tr(
+                                "客户端未开启多端互联或配对已撤销（HTTP " + code + "），请重新配对。",
+                                "Device Sharing is disabled or pairing was revoked (HTTP " + code + "); pair again."
+                        ));
                         startDiscovery(false);
                     } else {
-                        showConnectionPanel("客户端返回错误 " + code + "，请检查服务状态：" + serverUrl);
+                        showConnectionPanel(tr(
+                                "客户端返回错误 " + code + "，请检查服务状态：" + serverUrl,
+                                "Client returned HTTP " + code + "; check service status: " + serverUrl
+                        ));
                     }
                 }
             }
@@ -369,7 +393,7 @@ public final class MainActivity extends Activity {
                 } catch (ActivityNotFoundException exception) {
                     pendingFileCallback = null;
                     filePathCallback.onReceiveValue(null);
-                    Toast.makeText(MainActivity.this, "没有可用的文件选择器", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, tr("没有可用的文件选择器", "No file picker available"), Toast.LENGTH_SHORT).show();
                 }
                 return true;
             }
@@ -410,8 +434,8 @@ public final class MainActivity extends Activity {
         final Map<String, PairedStudio> pairedMap = loadPairedStudios();
 
         connectButton.setEnabled(false);
-        connectButton.setText("正在验证互联与配对…");
-        connectionMessage.setText("正在连接客户端并校验多端互联状态…");
+        connectButton.setText(R.string.connect_button_verifying);
+        connectionMessage.setText(tr("正在连接客户端并校验多端互联状态…", "Connecting to client and verifying Device Sharing…"));
 
         networkWorker.execute(() -> {
             // Check if already paired with this Studio and multi-device peering is enabled
@@ -419,16 +443,22 @@ public final class MainActivity extends Activity {
             if (existing == null) {
                 mainHandler.post(() -> {
                     connectButton.setEnabled(true);
-                    connectButton.setText("配对并连接");
-                    connectionMessage.setText("无法连接到该地址，请确认客户端已启动且处于同一局域网或 Tailscale 网络。");
+                    connectButton.setText(R.string.connect_button);
+                    connectionMessage.setText(tr(
+                            "无法连接到该地址，请确认客户端已启动且处于同一局域网或 Tailscale 网络。",
+                            "Could not reach this URL; confirm the client is running on the same LAN or Tailscale network."
+                    ));
                 });
                 return;
             }
             if (!existing.sharingEnabled) {
                 mainHandler.post(() -> {
                     connectButton.setEnabled(true);
-                    connectButton.setText("配对并连接");
-                    connectionMessage.setText("该客户端未开启「多端互联」，请先在客户端开启多端互联后再连接。");
+                    connectButton.setText(R.string.connect_button);
+                    connectionMessage.setText(tr(
+                            "该客户端未开启「多端互联」，请先在客户端开启多端互联后再连接。",
+                            "Device Sharing is disabled on this client; enable Device Sharing on the host first."
+                    ));
                 });
                 return;
             }
@@ -441,7 +471,7 @@ public final class MainActivity extends Activity {
                 ));
                 mainHandler.post(() -> {
                     connectButton.setEnabled(true);
-                    connectButton.setText("配对并连接");
+                    connectButton.setText(R.string.connect_button);
                     connectToPairedStudio(candidate, existing.accessToken);
                 });
                 return;
@@ -451,14 +481,14 @@ public final class MainActivity extends Activity {
             PairingResult result = StudioDiscovery.pairWithCode(candidate, clientDeviceId, clientName, code);
             mainHandler.post(() -> {
                 connectButton.setEnabled(true);
-                connectButton.setText("配对并连接");
+                connectButton.setText(R.string.connect_button);
                 if (result.error != null || result.studio == null) {
-                    connectionMessage.setText(result.error != null ? result.error : "配对失败");
+                    connectionMessage.setText(result.error != null ? result.error : tr("配对失败", "Pairing failed"));
                     return;
                 }
                 pairingCodeInput.setText("");
                 savePairedStudio(result.studio);
-                Toast.makeText(MainActivity.this, "配对成功：" + result.studio.machineName, Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, tr("配对成功：", "Paired: ") + result.studio.machineName, Toast.LENGTH_SHORT).show();
                 connectToPairedStudio(result.connectedUrl, result.studio.accessToken);
             });
         });
@@ -478,22 +508,22 @@ public final class MainActivity extends Activity {
 
     private String normalizeServerUrl(String raw) {
         String value = raw.trim();
-        if (value.isEmpty()) throw new IllegalArgumentException("请输入或点选 MiniMax Studio 客户端地址");
+        if (value.isEmpty()) throw new IllegalArgumentException(tr("请输入或点选 MiniMax Studio 客户端地址", "Enter or select a MiniMax Studio client URL"));
         if (!value.contains("://")) value = "http://" + value;
         Uri uri = Uri.parse(value);
         String scheme = uri.getScheme();
         if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) || uri.getHost() == null) {
-            throw new IllegalArgumentException("地址格式无效，请使用 HTTP 或 HTTPS 地址");
+            throw new IllegalArgumentException(tr("地址格式无效，请使用 HTTP 或 HTTPS 地址", "Invalid URL; use an HTTP or HTTPS address"));
         }
         if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) {
-            throw new IllegalArgumentException("请只填写客户端 IP / Tailscale 主机和端口，不要添加路径或参数");
+            throw new IllegalArgumentException(tr("请只填写客户端 IP / Tailscale 主机和端口，不要添加路径或参数", "Enter only the host/IP and port without paths or query parameters"));
         }
         String authority = uri.getAuthority();
         if (uri.getPort() == -1 && "http".equalsIgnoreCase(scheme)) {
             authority = uri.getHost() + ":38193";
         }
-        return scheme.toLowerCase() + "://" + authority;
+        return scheme.toLowerCase(Locale.ROOT) + "://" + authority;
     }
 
     private void applyPeerCookie() {
@@ -521,7 +551,7 @@ public final class MainActivity extends Activity {
 
     private void enqueueDownload(String url, String userAgent, String contentDisposition, String mimeType) {
         if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-            Toast.makeText(this, "暂不支持直接下载非 HTTP 资源链接", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("暂不支持直接下载非 HTTP 资源链接", "Non-HTTP download URLs are not supported"), Toast.LENGTH_SHORT).show();
             return;
         }
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
@@ -544,7 +574,7 @@ public final class MainActivity extends Activity {
         DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         if (manager != null) {
             manager.enqueue(request);
-            Toast.makeText(this, "已加入下载", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("已加入下载", "Download started"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -576,7 +606,7 @@ public final class MainActivity extends Activity {
             enqueueDownload(url, webView.getSettings().getUserAgentString(), null, null);
         } else {
             pendingDownloadUrl = null;
-            Toast.makeText(this, "未获得下载权限", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("未获得下载权限", "Storage permission denied"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -603,7 +633,10 @@ public final class MainActivity extends Activity {
         public void openServerSettings() {
             runOnUiThread(() -> {
                 userRequestedSettings = true;
-                showConnectionPanel("可切换其他已配对客户端或输入 6 位配对码连接新设备。");
+                showConnectionPanel(tr(
+                        "可切换其他已配对客户端或输入 6 位配对码连接新设备。",
+                        "Switch to another paired client or enter a 6-digit pairing code."
+                ));
                 startDiscovery(false);
             });
         }
@@ -613,7 +646,10 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (webView.getVisibility() == View.VISIBLE) {
                     webView.stopLoading();
-                    showConnectionPanel("客户端已关闭多端互联或当前配对已失效，请重新扫描或配对。");
+                    showConnectionPanel(tr(
+                            "客户端已关闭多端互联或当前配对已失效，请重新扫描或配对。",
+                            "Device Sharing was disabled or pairing expired; rescan or pair again."
+                    ));
                     startDiscovery(false);
                 }
             });

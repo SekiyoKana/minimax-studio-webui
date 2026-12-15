@@ -28,6 +28,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -467,6 +468,11 @@ public final class StudioDiscovery {
         return subnets;
     }
 
+    private static String tr(String zh, String en) {
+        String lang = Locale.getDefault().getLanguage();
+        return (lang != null && lang.toLowerCase(Locale.ROOT).startsWith("zh")) ? zh : en;
+    }
+
     /**
      * Pair this Android device with a target Studio using the 6-digit pairing code.
      * Enforces that the target Studio has enabled multi-device peering (`sharing_enabled`).
@@ -479,13 +485,22 @@ public final class StudioDiscovery {
     ) {
         DiscoveredStudio discovered = probeOnce(baseUrl, "", 3500);
         if (discovered == null) {
-            return PairingResult.failure("无法连接该客户端，请确认 MiniMax Studio 已启动且处于同一局域网或 Tailscale 网络。");
+            return PairingResult.failure(tr(
+                    "无法连接该客户端，请确认 MiniMax Studio 已启动且处于同一局域网或 Tailscale 网络。",
+                    "Could not reach this client; confirm MiniMax Studio is running on the same LAN or Tailscale network."
+            ));
         }
         if (!discovered.sharingEnabled) {
-            return PairingResult.failure("该客户端未开启「多端互联」，请先在客户端开启多端互联后再配对。");
+            return PairingResult.failure(tr(
+                    "该客户端未开启「多端互联」，请先在客户端开启多端互联后再配对。",
+                    "Device Sharing is disabled on this client; enable Device Sharing on the host first."
+            ));
         }
         if (pairingCode == null || !pairingCode.matches("\\d{6}")) {
-            return PairingResult.failure("请输入客户端「多端互联」面板显示的 6 位数字配对码。");
+            return PairingResult.failure(tr(
+                    "请输入客户端「多端互联」面板显示的 6 位数字配对码。",
+                    "Enter the 6-digit pairing code shown in the client's Device Sharing panel."
+            ));
         }
 
         HttpURLConnection conn = null;
@@ -496,6 +511,7 @@ public final class StudioDiscovery {
             conn.setReadTimeout(5000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Accept-Language", tr("zh-CN", "en-US,en;q=0.9"));
 
             JSONObject payload = new JSONObject();
             payload.put("device_id", clientDeviceId);
@@ -510,7 +526,7 @@ public final class StudioDiscovery {
             int status = conn.getResponseCode();
             if (status >= 400) {
                 String errText = readStream(conn.getErrorStream());
-                String detail = "配对失败（HTTP " + status + "）";
+                String detail = tr("配对失败（HTTP " + status + "）", "Pairing failed (HTTP " + status + ")");
                 try {
                     detail = new JSONObject(errText).optString("detail", detail);
                 } catch (Exception ignored) {
@@ -523,7 +539,7 @@ public final class StudioDiscovery {
             String studioName = resp.optString("machine_name", "H3 Studio").trim();
             String accessToken = resp.optString("access_token", "").trim();
             if (studioId.isEmpty() || accessToken.isEmpty()) {
-                return PairingResult.failure("客户端返回的配对凭证无效。");
+                return PairingResult.failure(tr("客户端返回的配对凭证无效。", "Invalid pairing credentials returned by client."));
             }
             Set<String> urls = new LinkedHashSet<>();
             urls.add(baseUrl);
@@ -537,7 +553,7 @@ public final class StudioDiscovery {
             PairedStudio paired = new PairedStudio(studioId, studioName, accessToken, new ArrayList<>(urls));
             return PairingResult.success(paired, baseUrl);
         } catch (Exception exc) {
-            return PairingResult.failure("配对请求失败：" + exc.getMessage());
+            return PairingResult.failure(tr("配对请求失败：", "Pairing request failed: ") + exc.getMessage());
         } finally {
             if (conn != null) conn.disconnect();
         }

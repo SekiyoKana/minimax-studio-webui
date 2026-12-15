@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MiniMax Studio</string>
+    <string name="connection_subtitle">自动发现局域网与 Tailscale 可用客户端（需客户端开启「多端互联」并通过配对码授权）</string>
+    <string name="discovery_scanning">正在扫描局域网与 Tailscale 可用客户端…</string>
+    <string name="scan_button_scanning">扫描中…</string>
+    <string name="scan_button_rescan">重新扫描</string>
+    <string name="server_address_label">客户端地址（局域网或 Tailscale）</string>
+    <string name="server_address_hint">http://192.168.1.20:38193 或 100.x.y.z:38193</string>
+    <string name="pairing_code_label">6 位互联配对码（未配对设备必填）</string>
+    <string name="pairing_code_hint">输入客户端「多端互联」显示的 6 位验证码</string>
+    <string name="connect_button">配对并连接</string>
+    <string name="connect_button_verifying">正在验证互联与配对…</string>
+</resources>

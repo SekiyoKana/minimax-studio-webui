@@ -391,27 +391,40 @@ class MultiAccountAndPeeringRouteTests(unittest.IsolatedAsyncioTestCase):
             self._seed_completed_job("job-alice", alice["id"], output_bytes=b"A" * 200, cache_bytes=b"a" * 80)
             self._seed_completed_job("job-bob", bob["id"], output_bytes=b"B" * 300, cache_bytes=b"b" * 120)
 
-            # Verify strict job listing isolation
+            # Verify public unassigned resources are visible to everyone while user-owned items stay private
             guest_jobs = (await guest_client.get("/api/v1/generations")).json()["data"]
             alice_jobs = (await alice_client.get("/api/v1/generations")).json()["data"]
             bob_jobs = (await bob_client.get("/api/v1/generations")).json()["data"]
             self.assertEqual([j["id"] for j in guest_jobs], ["job-guest"])
-            self.assertEqual([j["id"] for j in alice_jobs], ["job-alice"])
-            self.assertEqual([j["id"] for j in bob_jobs], ["job-bob"])
+            self.assertEqual({j["id"] for j in alice_jobs}, {"job-alice", "job-guest"})
+            self.assertEqual({j["id"] for j in bob_jobs}, {"job-bob", "job-guest"})
 
-            # Cross-account direct access (detail, result, delete) must return 404
+            # Cross-account direct access (detail, result, delete) must return 404,
+            # while unassigned public jobs remain accessible to signed-in users too.
             self.assertEqual((await bob_client.get("/api/v1/generations/job-alice")).status_code, 404)
             self.assertEqual((await bob_client.get("/api/v1/generations/job-alice/result")).status_code, 404)
             self.assertEqual((await bob_client.delete("/api/v1/generations/job-alice")).status_code, 404)
             self.assertEqual((await guest_client.get("/api/v1/generations/job-alice")).status_code, 404)
-            self.assertEqual((await alice_client.get("/api/v1/generations/job-guest")).status_code, 404)
+            self.assertEqual((await alice_client.get("/api/v1/generations/job-guest")).status_code, 200)
+            self.assertEqual((await bob_client.get("/api/v1/generations/job-guest/result")).status_code, 200)
 
-            # Asset folders are isolated per account
+            # Public folders are visible to everyone; user-created folders stay private to their owner
+            f_public = await guest_client.post("/api/v1/asset-folders", json={"name": "Public Library"})
+            self.assertEqual(f_public.status_code, 201)
             f_alice = await alice_client.post("/api/v1/asset-folders", json={"name": "Alice Shots"})
             self.assertEqual(f_alice.status_code, 201)
-            self.assertEqual(len((await alice_client.get("/api/v1/asset-folders")).json()["data"]), 1)
-            self.assertEqual(len((await bob_client.get("/api/v1/asset-folders")).json()["data"]), 0)
-            self.assertEqual(len((await guest_client.get("/api/v1/asset-folders")).json()["data"]), 0)
+            self.assertEqual(
+                {f["name"] for f in (await alice_client.get("/api/v1/asset-folders")).json()["data"]},
+                {"Public Library", "Alice Shots"},
+            )
+            self.assertEqual(
+                [f["name"] for f in (await bob_client.get("/api/v1/asset-folders")).json()["data"]],
+                ["Public Library"],
+            )
+            self.assertEqual(
+                [f["name"] for f in (await guest_client.get("/api/v1/asset-folders")).json()["data"]],
+                ["Public Library"],
+            )
 
             # Custom workflows are isolated per account (presets remain shared)
             wf_payload = {
@@ -695,6 +708,9 @@ class AndroidAndFrontendGuardrailTests(unittest.TestCase):
         self.assertIn('"/api/v1/accounts/session"', app_js)
         self.assertIn('"/api/v1/assets/storage-summary"', app_js)
         self.assertIn('"/api/v1/assets/users/purge"', app_js)
+        self.assertIn('"h3-account-gate-prompted"', app_js)
+        self.assertIn("function setLocale(", app_js)
+        self.assertNotIn("window.location.reload()", app_js)
 
         # Check new component CSS block at the bottom of static/design.css obeys AGENT.md Section 15
         self.assertIn(".account-pill-button", design_css)

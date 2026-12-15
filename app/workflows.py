@@ -403,10 +403,12 @@ class WorkflowRegistry:
         result = []
         for row in rows:
             item = self._decode(row)
+            wf_owner = str(item.get("owner_user_id") or "").strip()
             if (
                 owner_user_id is not None
                 and item.get("source") == "custom"
-                and str(item.get("owner_user_id") or "") != owner_user_id
+                and wf_owner != ""
+                and wf_owner != owner_user_id
             ):
                 continue
             item.pop("workflow_json", None)

@@ -72,6 +72,14 @@ def create_video_preview(path: Path) -> Path | None:
     return preview if preview.is_file() else None
 
 
+def owner_visible_to(item_owner_user_id: Any, viewer_user_id: str | None) -> bool:
+    """Public unassigned items ('') are visible to everyone; user-owned items are private to their owner."""
+    if viewer_user_id is None:
+        return True
+    item_owner = str(item_owner_user_id or "").strip()
+    return item_owner == "" or item_owner == viewer_user_id
+
+
 def generic_active_stage(status: str | None) -> str:
     if status == "running":
         return "有任务正在运行中"
@@ -248,10 +256,7 @@ class JobStore:
             selected: dict[str, dict[str, Any]] = {}
             for change in self._changes:
                 if change["revision"] > revision:
-                    if (
-                        owner_user_id is not None
-                        and str(change.get("owner_user_id") or "") != owner_user_id
-                    ):
+                    if not owner_visible_to(change.get("owner_user_id"), owner_user_id):
                         continue
                     selected[change["job_id"]] = change
 
@@ -266,10 +271,7 @@ class JobStore:
                     continue
                 job = self.public(job_id, include_logs=False)
                 if job:
-                    if (
-                        owner_user_id is not None
-                        and str(job.get("owner_user_id") or "") != owner_user_id
-                    ):
+                    if not owner_visible_to(job.get("owner_user_id"), owner_user_id):
                         continue
                     jobs.append(job)
 
@@ -377,10 +379,7 @@ class JobStore:
         job = self.get(job_id)
         if not job:
             return None
-        other_owner = (
-            owner_user_id is not None
-            and str(job.get("owner_user_id") or "") != owner_user_id
-        )
+        other_owner = not owner_visible_to(job.get("owner_user_id"), owner_user_id)
         if not job.get("request", {}).get("incognito") and not other_owner:
             return self.public(job_id, queue_position, include_logs=False)
         status = job.get("status")
@@ -409,7 +408,7 @@ class JobStore:
             jobs = [job for job in jobs if not job.get("remote_record_hidden")]
             if owner_user_id is not None:
                 jobs = [
-                    job for job in jobs if str(job.get("owner_user_id") or "") == owner_user_id
+                    job for job in jobs if owner_visible_to(job.get("owner_user_id"), owner_user_id)
                 ]
             resolved_scope = scope or ("all" if include_incognito else "normal")
             if resolved_scope == "normal":
@@ -483,10 +482,7 @@ class JobStore:
                 if job.get("folder_id") == folder_id
                 and not job.get("remote_record_hidden")
                 and not job.get("request", {}).get("incognito")
-                and (
-                    owner_user_id is None
-                    or str(job.get("owner_user_id") or "") == owner_user_id
-                )
+                and owner_visible_to(job.get("owner_user_id"), owner_user_id)
             ]
 
     def folder_counts(self, owner_user_id: str | None = None) -> dict[str | None, int]:
@@ -495,7 +491,7 @@ class JobStore:
             for job in self._jobs.values():
                 if job.get("remote_record_hidden") or job.get("request", {}).get("incognito"):
                     continue
-                if owner_user_id is not None and str(job.get("owner_user_id") or "") != owner_user_id:
+                if not owner_visible_to(job.get("owner_user_id"), owner_user_id):
                     continue
                 key = str(job["folder_id"]) if job.get("folder_id") else None
                 counts[key] = counts.get(key, 0) + 1
@@ -540,9 +536,8 @@ class JobStore:
                     continue
                 ev_owner = str(stored_event.get("_owner_user_id") or "")
                 if (
-                    owner_user_id is not None
-                    and stored_event.get("job_id")
-                    and ev_owner != owner_user_id
+                    stored_event.get("job_id")
+                    and not owner_visible_to(ev_owner, owner_user_id)
                 ):
                     continue
                 event = deepcopy(stored_event)
@@ -555,10 +550,7 @@ class JobStore:
                 for job in self._jobs.values()
                 if (
                     job.get("request", {}).get("incognito")
-                    or (
-                        owner_user_id is not None
-                        and str(job.get("owner_user_id") or "") != owner_user_id
-                    )
+                    or not owner_visible_to(job.get("owner_user_id"), owner_user_id)
                 )
                 and job.get("status") in {"queued", "running"}
             ]
@@ -609,10 +601,7 @@ class JobStore:
                 if job.get("status") == "completed"
                 and (job.get("result_path") or job.get("asset_deleted"))
                 and not job.get("request", {}).get("incognito")
-                and (
-                    owner_user_id is None
-                    or str(job.get("owner_user_id") or "") == owner_user_id
-                )
+                and owner_visible_to(job.get("owner_user_id"), owner_user_id)
             ]
 
     def job_storage_sizes(self, job: dict[str, Any]) -> tuple[int, int]:
@@ -674,7 +663,7 @@ class JobStore:
         buckets: dict[str, dict[str, Any]] = {
             "": {
                 "user_id": "",
-                "username": "无账户归属（未登录）",
+                "username": "公共无归属文件",
                 "is_unassigned": True,
                 "is_admin": False,
                 "job_count": 0,

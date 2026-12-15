@@ -115,6 +115,7 @@ const SIDEBAR_WIDTH_MIN = 260;
 const SIDEBAR_WIDTH_MAX_RATIO = 0.5;
 const ASSET_LIBRARY_STORAGE_KEY = "h3-show-asset-library";
 const COMPOSER_STYLE_STORAGE_KEY = "h3-composer-style";
+const ACCOUNT_GATE_PROMPTED_KEY = "h3-account-gate-prompted";
 // Presets removed from the bundled catalog. The server prunes these rows on
 // startup; filtering here also hides them from older running servers.
 const RETIRED_WORKFLOW_IDS = new Set([
@@ -386,243 +387,513 @@ function watchSystemTheme() {
   else if (DARK_SCHEME_QUERY.addListener) DARK_SCHEME_QUERY.addListener(handler);
 }
 
+const RUNTIME_MESSAGE_EN = {
+  "等待推理节点执行": "Waiting for inference node",
+  "任务已创建并进入队列": "Task created and queued",
+  "任务已更新": "Task updated",
+  "任务状态已更新": "Task status updated",
+  "任务参数已修改": "Task parameters updated",
+  "生成文件名已更新": "Output filename updated",
+  "素材文件夹已更新": "Asset folder updated",
+  "有任务正在运行中": "A task is running",
+  "有任务正在排队中": "A task is queued",
+  "采样中": "Sampling",
+  "正在取消": "Cancelling",
+  "已取消": "Cancelled",
+  "任务已取消": "Task cancelled",
+  "生成完成": "Generation completed",
+  "生成失败": "Generation failed",
+  "生成产物已删除": "Generated output deleted",
+  "视频超分完成": "Video upscale completed",
+  "图片超分完成": "Image upscale completed",
+  "生成后超分完成": "Post-generation upscale completed",
+  "内置 ComfyUI 环境准备就绪": "Built-in ComfyUI runtime ready",
+  "内置 ComfyUI 部署失败": "Built-in ComfyUI provisioning failed",
+  "正在解压内置 ComfyUI 核心程序…": "Extracting built-in ComfyUI core…",
+  "正在准备独立 Python 3.11 运行环境…": "Preparing standalone Python 3.11 runtime…",
+  "正在安装 ComfyUI 核心依赖包…": "Installing ComfyUI core dependencies…",
+  "加载独立 DiffSynth 推理引擎": "Loading DiffSynth inference engine",
+  "模型已就绪": "Model ready",
+  "解析参考素材": "Parsing reference files",
+  "解码并写入音视频": "Decoding and writing audio/video",
+  "整理交付文件": "Finalizing output file",
+  "加载 MiniMax H3 模型": "Loading MiniMax H3 model",
+  "加载 Qwen3-VL 文本编码器": "Loading Qwen3-VL text encoder",
+  "加载 H3 Turbo LoRA": "Loading H3 Turbo LoRA",
+  "应用 H3 Sigma Shift": "Applying H3 Sigma Shift",
+  "加载 H3 NSFW LoRA": "Loading H3 private LoRA",
+  "编码提示词与参考帧": "Encoding prompt and reference frames",
+  "执行 H3 SA Latent 3D 放大": "Running H3 SA Latent 3D upscale",
+  "应用 H3 SA Sol-Attn / VDN-H3": "Applying H3 SA Sol-Attn / VDN-H3",
+  "加载数字人驱动音频": "Loading digital-human driving audio",
+  "编码并锁定数字人驱动音频": "Encoding digital-human driving audio",
+  "联合音视频采样": "Joint audio-video sampling",
+  "H3 SA Sol-Attn 二阶段采样": "H3 SA Sol-Attn stage-2 sampling",
+  "解码音频": "Decoding audio",
+  "解码视频": "Decoding video",
+  "合成音视频": "Muxing audio and video",
+  "保存 MP4 产物": "Saving MP4 output",
+  "加载 Ref2VA 参考素材": "Loading Ref2VA references",
+  "准备 ComfyUI 自定义工作流": "Preparing custom ComfyUI workflow",
+  "准备 ComfyUI H3 SA 工作流": "Preparing ComfyUI H3 SA workflow",
+  "准备 ComfyUI VDN-H3 工作流": "Preparing ComfyUI VDN-H3 workflow",
+  "准备 ComfyUI FP8 工作流": "Preparing ComfyUI FP8 workflow",
+  "ComfyUI FP8 工作流开始执行": "Starting ComfyUI FP8 workflow",
+  "ComfyUI FP8 工作流执行中": "Running ComfyUI FP8 workflow",
+  "等待 ComfyUI 执行": "Waiting for ComfyUI execution",
+  "回传 ComfyUI 生成产物": "Retrieving ComfyUI output",
+  "ComfyUI 连接中断，正在重新连接原任务": "ComfyUI connection interrupted; reconnecting task",
+  "ComfyUI 任务状态暂不可见，等待恢复": "ComfyUI task status temporarily unavailable; waiting for recovery",
+  "ComfyUI 工作流执行失败": "ComfyUI workflow execution failed",
+  "ComfyUI 工作流被中断": "ComfyUI workflow was interrupted",
+  "合并 Context Loop 片段": "Merging Context Loop segments",
+  "加载超分输入素材": "Loading upscale input",
+  "加载分类超分模型": "Loading upscale model",
+  "执行超分计算": "Running super-resolution",
+  "调整目标倍率": "Rescaling output",
+  "保存超分产物": "Saving upscaled output",
+  "已提交 ComfyUI 超分任务": "Submitted ComfyUI upscale task",
+  "回传超分产物": "Retrieving upscaled output",
+  "准备 RunningHub AI 应用": "Preparing RunningHub AI App",
+  "准备 RunningHub 工作流": "Preparing RunningHub workflow",
+  "等待 RunningHub 调度": "Waiting for RunningHub queue",
+  "RunningHub 工作流执行中": "Running RunningHub workflow",
+  "RunningHub 连接中断，正在重新连接原任务": "RunningHub connection interrupted; reconnecting task",
+  "下载 RunningHub 生成产物": "Downloading RunningHub output",
+  "已提交远程代理节点": "Submitted to remote proxy node",
+  "互联已断开，任务已取消": "Peer disconnected; task cancelled",
+  "服务已恢复，正在重新连接远端任务": "Service recovered; reconnecting remote task",
+  "服务恢复，正在重新连接原远端任务": "Service recovered; reconnecting original remote task",
+  "服务已恢复，等待推理节点执行": "Service recovered; waiting for inference node",
+  "服务恢复，任务重新进入队列": "Service recovered; task re-queued",
+  "远端任务已丢失，重新提交任务": "Remote task lost; resubmitting",
+  "ComfyUI 远端任务已丢失，重新提交新任务": "Remote ComfyUI task lost; resubmitting",
+  "ComfyUI 远端任务连续丢失，已达到重新提交次数上限": "Remote ComfyUI task lost repeatedly; max retries reached",
+  "远端服务暂时不可达，等待重新连接": "Remote service unreachable; waiting to reconnect",
+  "远端服务暂时不可达，任务将在原节点继续恢复": "Remote service unreachable; task will resume on the same node",
+};
+
+function localizeRuntimeMessage(raw) {
+  const text = String(raw ?? "");
+  if (!text || state.locale !== "en") return text;
+  if (RUNTIME_MESSAGE_EN[text]) return RUNTIME_MESSAGE_EN[text];
+  let m = /^\[(内置 ComfyUI|模型按需下载)\]\s*([\s\S]+)$/.exec(text);
+  if (m) {
+    const tag = m[1] === "内置 ComfyUI" ? "Built-in ComfyUI" : "Model download";
+    return `[${tag}] ${localizeRuntimeMessage(m[2])}`;
+  }
+  m = /^生成失败：([\s\S]+)$/.exec(text);
+  if (m) return `Generation failed: ${localizeRuntimeMessage(m[1])}`;
+  m = /^(真人|动画|3D|超分)\s*·\s*(\d+)x\s*超分$/.exec(text);
+  if (m) {
+    const cat = { 真人: "Live action", 动画: "Animation", "3D": "3D", 超分: "Upscale" }[m[1]] || m[1];
+    return `${cat} · ${m[2]}x Upscale`;
+  }
+  m = /^联合音视频采样\s+(\d+)\/(\d+)$/.exec(text);
+  if (m) return `Joint audio-video sampling ${m[1]}/${m[2]}`;
+  m = /^正在安装 PyTorch 推理引擎（(.+)）…$/.exec(text);
+  if (m) return `Installing PyTorch runtime (${m[1]})…`;
+  m = /^正在配置自定义节点：(.+)…$/.exec(text);
+  if (m) return `Configuring custom node: ${m[1]}…`;
+  m = /^正在启动本地 ComfyUI 服务（(.+)）…$/.exec(text);
+  if (m) return `Starting local ComfyUI service (${m[1]})…`;
+  m = /^按需下载模型 \[(\d+)\/(\d+)\]\s+(.+)$/.exec(text);
+  if (m) return `Downloading model [${m[1]}/${m[2]}] ${m[3]}`;
+  m = /^正在校验模型完整性：(.+)$/.exec(text);
+  if (m) return `Verifying model integrity: ${m[1]}`;
+  m = /^任务已分配至\s+(.+)$/.exec(text);
+  if (m) return `Task assigned to ${m[1]}`;
+  m = /^准备\s+(.+)\s+推理环境$/.exec(text);
+  if (m) return `Preparing ${m[1]} inference runtime`;
+  m = /^任务已由\s+(.+)\s+接管恢复$/.exec(text);
+  if (m) return `Task resumed on ${m[1]}`;
+  m = /^正在通过\s+(.+)\s+重新连接远端任务$/.exec(text);
+  if (m) return `Reconnecting remote task via ${m[1]}`;
+  m = /^已提交 (ComfyUI|RunningHub) 任务\s+(.+)$/.exec(text);
+  if (m) return `Submitted ${m[1]} task ${m[2]}`;
+  m = /^正在重新连接 (ComfyUI|ComfyUI 超分|RunningHub) 任务\s+(.+)$/.exec(text);
+  if (m) {
+    const kind = m[1] === "ComfyUI 超分" ? "ComfyUI upscale" : m[1];
+    return `Reconnecting ${kind} task ${m[2]}`;
+  }
+  m = /^生成后超分\s*·\s*([\s\S]+)$/.exec(text);
+  if (m) return `Post-upscale · ${localizeRuntimeMessage(m[1])}`;
+  m = /^(片段|视频切片)\s+(\d+)\/(\d+)\s*·\s*([\s\S]+)$/.exec(text);
+  if (m) return `Segment ${m[2]}/${m[3]} · ${localizeRuntimeMessage(m[4])}`;
+  m = /^正在合并\s+(\d+)\s+个超分片段$/.exec(text);
+  if (m) return `Merging ${m[1]} upscaled segments`;
+  m = /^长视频超分完成，共处理\s+(\d+)\s+段$/.exec(text);
+  if (m) return `Long video upscale completed (${m[1]} segments)`;
+  m = /^Context Loop 完成，共\s+(\d+)\s+个片段$/.exec(text);
+  if (m) return `Context Loop completed (${m[1]} segments)`;
+  m = /^(正在启动本地 ComfyUI|本地 ComfyUI 已就绪|正在关闭本地 ComfyUI|本地 ComfyUI 已关闭|重新检测本地 ComfyUI 就绪状态|应用退出，正在关闭本地 ComfyUI)：(.+)$/.exec(text);
+  if (m) {
+    const map = {
+      "正在启动本地 ComfyUI": "Starting local ComfyUI",
+      "本地 ComfyUI 已就绪": "Local ComfyUI ready",
+      "正在关闭本地 ComfyUI": "Stopping local ComfyUI",
+      "本地 ComfyUI 已关闭": "Local ComfyUI stopped",
+      "重新检测本地 ComfyUI 就绪状态": "Rechecking local ComfyUI readiness",
+      "应用退出，正在关闭本地 ComfyUI": "Shutting down local ComfyUI",
+    };
+    return `${map[m[1]] || m[1]}: ${m[2]}`;
+  }
+  m = /^本地 ComfyUI 已在运行（(.+)），无需重复启动$/.exec(text);
+  if (m) return `Local ComfyUI is already running (${m[1]})`;
+  m = /^本地 ComfyUI 进程已退出：(.+)，退出码\s+(-?\d+)$/.exec(text);
+  if (m) return `Local ComfyUI exited: ${m[1]} (code ${m[2]})`;
+  return text;
+}
+
+function localizeAssetDetailWindowChrome(windowNode, expanded = false) {
+  if (!windowNode) return;
+  const detailClose = windowNode.querySelector("#closeAssetDetail");
+  if (detailClose) {
+    detailClose.title = localized("关闭素材详情", "Close asset details");
+    detailClose.setAttribute("aria-label", detailClose.title);
+  }
+  const toggleBtn = windowNode.querySelector("[data-detail-toggle]");
+  if (toggleBtn) {
+    toggleBtn.title = expanded ? localized("隐藏详情", "Hide details") : localized("显示详情", "Show details");
+    toggleBtn.setAttribute("aria-label", toggleBtn.title);
+    const span = toggleBtn.querySelector("span");
+    if (span) span.textContent = expanded ? localized("收起", "Hide") : localized("详情", "Details");
+  }
+  const setBtnText = (sel, val) => {
+    const n = windowNode.querySelector(sel);
+    if (n) n.textContent = val;
+  };
+  setBtnText("#deleteAssetDetail span", t("deleteRecord"));
+  setBtnText("#renameAssetDetail span", localized("重命名文件", "Rename file"));
+  setBtnText("#reuseOutputAssetDetail span", t("useAsInput"));
+  setBtnText("#upscaleVideoAssetDetail span", t("videoUpscale"));
+  setBtnText("#regenerateAssetDetail span", t("regenerate"));
+  setBtnText("#reuseAssetDetail span", t("reuse"));
+  const reuseOut = windowNode.querySelector("#reuseOutputAssetDetail");
+  if (reuseOut) {
+    reuseOut.title = localized("将生成产物作为输入参考", "Use generated output as input");
+    reuseOut.setAttribute("aria-label", reuseOut.title);
+  }
+}
+
 function applyStaticLocale() {
   document.documentElement.lang = state.locale;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) {
+    metaDesc.setAttribute(
+      "content",
+      localized(
+        "基于 ComfyUI 与 RunningHub API 的 MiniMax H3 视频生成工作台",
+        "MiniMax H3 video generation workspace powered by ComfyUI and RunningHub API"
+      )
+    );
+  }
+  setText(".skip-link", localized("跳到对话", "Skip to chat"));
+
+  // Sidebar & asset library
+  setTitle("#closeAssets", localized("关闭素材库", "Close assets"));
   setText(".library-heading h2", t("assetLibrary"));
-  setText(".asset-folders-header > span", t("folders"));
+  setTitle("#refreshAssets", localized("刷新素材库", "Refresh assets"));
+  setTitle("#editAssetsButton", state.assetEditMode ? t("exitAssetEdit") : t("editAssets"));
+  setTitle("#manageLocalAssets", localized("管理本地素材", "Manage local assets"));
+  setTitle("#manageLocalAssetsHeader", localized("管理本地素材", "Manage local assets"));
   el("assetSearch").placeholder = t("assetSearch");
+  setTitle("#assetSearch", t("assetSearch"));
+  setTitle("#assetStatusFilter", localized("素材状态筛选", "Asset status filter"));
   setText('#assetStatusFilter option[value=""]', t("allStatuses"));
   ["queued", "running", "completed", "failed", "cancelled"].forEach((status) => setText(`#assetStatusFilter option[value="${status}"]`, t(status)));
-  setText(".conversation-header h1", t("conversation"));
-  setTitle("#editAssetsButton", state.assetEditMode ? t("exitAssetEdit") : t("editAssets"));
+  document.querySelector("#assetFoldersPanel")?.setAttribute("aria-label", localized("素材文件夹", "Asset folders"));
+  setText(".asset-folders-header > span", t("folders"));
   setTitle("#newAssetFolder", t("newFolder"));
+  setText("#moveSelectedAssets span", t("moveTo"));
+  setTitle("#assetGrid", localized("生成素材", "Generated assets"));
+  document.querySelector("#sidebarResizer")?.setAttribute("aria-label", localized("调整素材库宽度", "Resize asset library"));
+
+  // Header & conversation toolbar
   setTitle("#openAssets", t("assets"));
-  setTitle("#languageToggle", t("switchLanguage"));
-  setTitle("#openPeering", t("peering"));
+  setText(".conversation-header h1", t("conversation"));
+  setText("#incognitoStatus span", t("incognito"));
+  setTitle("#incognitoStatus", localized("退出无痕模式", "Exit incognito mode"));
+  if (!state.nodes.length && el("healthText") && !el("healthText").dataset.snapshot) {
+    el("healthText").textContent = t("connectEngine");
+  }
+  setTitle("#openOps", localized("运行日志", "Activity log"));
   setTitle("#openNodeManager", localized("管理推理节点", "Manage inference nodes"));
   setTitle("#openWorkflowManager", localized("管理工作流", "Manage workflows"));
-  setTitle("#openGlobalSettings", localized("设置", "Settings"));
+  setTitle("#openPeering", t("peering"));
   setTitle("#androidServerSettings", localized("服务器连接", "Server connection"));
-    setTitle("#closeAssetDetail", t("close"));
-  setText("#deleteAssetDetail span", t("deleteRecord"));
-  setText("#reuseOutputAssetDetail span", t("useAsInput"));
-  setText("#regenerateAssetDetail span", t("regenerate"));
-  setText("#reuseAssetDetail span", t("reuse"));
-  setText("#assetFolderNameTitle", state.assetFolderNameEditId ? t("renameFolder") : t("newFolder"));
-  setText("#assetFolderNameHint", t("folderPurpose"));
-  setLeadingText(".asset-folder-name-field", t("folderName"));
-  setText("#moveSelectedAssets span", t("moveTo"));
+  setTitle("#openGlobalSettings", localized("设置", "Settings"));
+  setTitle("#languageToggle", t("switchLanguage"));
   el("apiDocsLink").title = t("apiDocs");
   el("apiDocsLink").setAttribute("aria-label", t("apiDocs"));
   el("apiDocsLink").dataset.tip = t("apiDocs");
-  syncNodeProviderFields();
-  renderThemeOptions();
-  if (state.locale !== "en") return;
-  setText(".skip-link", "Skip to chat");
-  setText(".edit-banner span", "Editing queued task");
-  setText("#exitEdit", "Stop editing");
-  setText("#durationHint", "Video length follows the driving audio");
-  setText("#mentionQuickLabel", "Quick actions");
-  setText("#mentionReferenceLabel", "Images");
-  setText("#optimizePromptLabel", "Optimize prompt");
-  setText(".ops-header h2", "Runtime status");
-  setText("#activeTaskSummary", "No active tasks");
-  setText(".queue-section .ops-section-title span", "Running and queued");
-  setText(".queue-section .quiet", "Queue empty");
-  setText(".log-section .ops-section-title span", "Live logs");
-  setText("#clearVisibleLogs", "Clear");
-  setText(".log-section .quiet", "Waiting for events");
-  setText("#nodeDialogTitle", "Inference nodes");
-  setText("#nodeDialogSubtitle", "ComfyUI and RunningHub node configuration");
-  setText("#nodeEditorSubtitle", "Configure a ComfyUI or RunningHub endpoint");
-  setText("#globalSettingsTitle", "Settings");
-  setText("#globalSettingsSubtitle", "Model, appearance, system, and upload preferences");
-  setText("#settingsTabModel", "Model");
-  setText("#settingsTabAppearance", "Display");
-  setText("#settingsTabSystem", "System");
-  setText("#settingsTabUpload", "Upload");
-  setText("#settingsTabExperimental", "Experimental");
-  setText("#bindLocalComfyuiHelp", "When enabled, ComfyUI nodes on this machine show a Manageable badge; fill in a launch path in the node editor to start and stop that ComfyUI from the inference node panel.");
-  setText("#localComfyCommandLabel", "ComfyUI launch command");
-  setText("#localComfyCommandHelp", "Placeholders: {python}, {script}, {workdir}, {host}, {port}. The default mirrors the current ComfyUI launch.");
-  setText("#bindLocalComfyuiEnvHelp", "Launching prefers the node directory's private environment (venv, .venv, env) and falls back to the global Python environment. Failures are logged with the original error in Live logs.");
-  setText("#videoUpscaleTitle", "Video upscale");
-  setText("#videoUpscaleSubtitle", "Choose the upscale type and scale. This runs an independent upscale workflow without changing your current selection.");
-  setLeadingText("#videoUpscaleCategoryField", "Upscale type");
-  setLeadingText("#videoUpscaleScaleField", "Upscale scale");
-  setText("#cancelVideoUpscale", "Cancel");
-  setText("#submitVideoUpscale span", "Start upscale");
-  document.querySelector(".settings-tabs")?.setAttribute("aria-label", "Settings categories");
-  setText("#settingsPanelUpload .switch-row > span:first-child", "Compress large reference images");
-  setText("#settingsUploadHelp", "Images over 1 MB are compressed locally before upload.");
-  setLeadingText("#globalHealthInterval", "Node health check interval (seconds)");
-  setText("#settingsPanelSystem label:nth-child(2) > span:first-child", "Show runtime logs");
-  setText("#settingsPanelSystem label:nth-child(3) > span:first-child", "Show device sharing entry");
-  setText("#settingsPanelSystem label:nth-child(4) > span:first-child", "Back up generated outputs locally");
-  setText("#settingsPanelSystem label:nth-child(5) > span:first-child", "Enable RunningHub endpoint workflows");
-  setText("#settingsPanelSystem label:nth-child(7) > span:first-child", "Exclude RunningHub nodes from auto scheduling");
-  setText("#runninghubHelp", "When disabled, RunningHub nodes cannot be added or edited; existing nodes are kept.");
-  setText("#excludeRunningHubHelp", "When enabled, jobs using auto scheduling never run on RunningHub API nodes; select a RunningHub node manually instead.");
-  setLeadingText("#remoteDisconnectPolicy", "Handle remote records when disconnected");
-  setLeadingText("#settingsPanelSystem label:nth-of-type(8)", "Remote records key");
-  setTitle("#manageLocalAssets", "Manage local assets");
-  setTitle("#manageLocalAssetsHeader", "Manage local assets");
-  setText("#globalSettingsForm .settings-form-actions button span", "Save settings");
-  setText("#settingsPanelUpload .settings-help", "Images over 1 MB are compressed locally before upload.");
-  setLeadingText("#globalSeedControl", "Random seed");
-  setText("#autoUpscaleControl > span:first-child", "Upscale after generation");
-  setText("#workflowDialogTitle", "Workflows");
-  setText("#workflowModal .node-dialog-header p", "ComfyUI API format · built-in presets and custom workflows");
-  setText("#addWorkflowButton span", "Add workflow");
-  setText("#workflowEditorModal .workflow-editor-header p", "Configure the API graph, field mappings, and target nodes");
-  setText("#workflowEditorTitle", state.workflowEditingId ? "Edit workflow" : "Add workflow");
-  setText('label[for="workflowName"]', "Workflow name");
-  setText('label[for="workflowDescription"]', "Workflow description (optional)");
-  el("workflowDescription").placeholder = "Displayed as entered";
-  setText('label[for="workflowJsonFile"]', "API workflow JSON");
-  setText(".workflow-config-section:first-of-type h4", "Common field mappings");
-  setText(".workflow-config-section:nth-of-type(2) h4", "Reference mappings");
-  setText("#workflowReferenceHint", "Slot mappings create a loader for every file. Official limits apply: 9 images, 3 videos, and 3 audio clips.");
-  setText('label[for="workflowStaticInputs"]', "Static inputs JSON");
-  setText('label[for="workflowResultNode"]', "Result node");
-  setText('label[for="workflowMediaType"]', "Media type");
-  setText("#workflowMediaType option[value=video]", "Video");
-  setText("#workflowMediaType option[value=audio]", "Audio");
-  setText("#workflowMediaType option[value=image]", "Image");
-  setText(".workflow-targets legend", "Target ComfyUI nodes");
-  setText(".workflow-visible-row > span:first-child", "Show in composer");
-  setText("#cancelWorkflowEdit", "Cancel");
-  setText("#workflowEditor button.primary", "Save and sync");
-  setText('label[for="nodeHealthInterval"]', "Node status refresh interval");
-  setText(".node-settings-row span", "sec");
-  setText("#saveNodeSettings", "Save");
-  setText("#addNodeButton span", "Add node");
-  setText('label[for="nodeProvider"]', "Node type");
-  setText('label[for="nodeName"]', "Node name");
-  setText('label[for="nodeUrl"]', "API URL");
+  updateAccountHeaderBadge();
+
+  setText("#conversationFilters span", t("deviceFilter"));
+  setText("#conversationFilterPanel label > span", localized("显示设备", "Show devices"));
+  setTitle("#conversationDeviceFilter", localized("对话流设备筛选", "Conversation device filter"));
+  setTitle("#conversationJump", localized("回到顶部", "Back to top"));
+
+  // Composer & controls
+  setText("#editBannerText", localized("正在修改排队任务", "Editing queued task"));
+  setText("#exitEdit", localized("退出修改", "Stop editing"));
+  setTitle("#addReference", localized("添加参考素材", "Add reference files"));
+  setTitle("#workflowControl", localized("工作流", "Workflow"));
+  el("workflowSelect")?.setAttribute("aria-label", localized("工作流", "Workflow"));
+  setText('#workflowSelect option[value=""]', localized("加载工作流", "Loading workflows"));
+  setTitle("#nodeControl", localized("推理节点", "Inference node"));
+  setControlTitle("comfyNode", localized("推理节点", "Inference node"));
+  setTitle("#runningHubWorkflowControl", localized("RunningHub 工作流", "RunningHub workflow"));
+  setControlTitle("upscaleCategory", localized("超分分类", "Upscale type"));
+  setText('#upscaleCategory option[value="real"]', localized("真人", "Live action"));
+  setText('#upscaleCategory option[value="anime"]', localized("动画", "Animation"));
+  setText('#upscaleCategory option[value="3d"]', "3D");
+  setControlTitle("upscaleScale", localized("超分倍率", "Upscale scale"));
+  setControlTitle("aspectRatio", localized("画面比例", "Aspect ratio"));
+  setControlTitle("resolution", localized("分辨率", "Resolution"));
+  setControlTitle("duration", localized("视频时长", "Duration"));
+  setText("#durationHint", localized("视频长度由驱动音频长度决定", "Video length follows the driving audio"));
+  setControlTitle("steps", localized("采样步数", "Sampling steps"));
+  setTitle("#mentionTrigger", localized("插入素材或使用快捷功能", "Insert asset or use a quick action"));
+  setTitle("#generateButton", localized("开始生成", "Generate"));
+  document.querySelector("#mentionMenu")?.setAttribute("aria-label", localized("快捷功能与图片", "Quick actions and images"));
+  setText("#mentionQuickLabel", localized("快捷功能", "Quick actions"));
+  setTitle("#optimizePrompt", localized("优化提示词", "Optimize prompt"));
+  setText("#optimizePromptLabel", localized("优化提示词", "Optimize prompt"));
+  setText("#mentionReferenceLabel", localized("图片", "Images"));
+  el("lyrics").placeholder = localized(
+    "输入该工作流需要的歌词或文本…",
+    "Enter the lyrics or text this workflow needs..."
+  );
+
+  // Ops / Runtime status modal
+  document.querySelector("#opsWindow")?.setAttribute("aria-label", localized("运行状态和日志", "Runtime status and logs"));
+  setText("#opsTitle", localized("运行状态", "Runtime status"));
+  if (!state.queue.length) {
+    setText("#activeTaskSummary", localized("当前没有执行任务", "No active tasks"));
+    setText("#queueList .quiet", localized("队列为空", "Queue empty"));
+  }
+  setTitle("#closeOps", localized("关闭运行日志", "Close activity log"));
+  setText(".queue-section .ops-section-title span", localized("执行与排队", "Running and queued"));
+  setText(".log-section .ops-section-title span", localized("实时日志", "Live logs"));
+  setText("#clearVisibleLogs", localized("清屏", "Clear"));
+  if (!state.logs.length) {
+    setText("#logList .quiet", localized("等待事件", "Waiting for events"));
+  }
+
+  // Node manager & node editor modals
+  setText("#nodeDialogTitle", localized("推理节点", "Inference nodes"));
+  setText("#nodeDialogSubtitle", localized("ComfyUI 与 RunningHub 节点配置", "ComfyUI and RunningHub node configuration"));
+  setTitle("#closeNodeManager", localized("关闭节点管理", "Close node manager"));
+  if (!state.managedNodes.length) {
+    setText("#nodeManagerSummary", localized("0 个节点", "0 nodes"));
+  }
+  setText("#addNodeButton span", localized("新增节点", "Add node"));
+  setText("#nodeEditorTitle", state.nodeEditingId ? localized("编辑节点", "Edit node") : localized("新增节点", "Add node"));
+  setText("#nodeEditorSubtitle", localized("配置 ComfyUI 或 RunningHub 端点", "Configure a ComfyUI or RunningHub endpoint"));
+  setTitle("#cancelNodeEditIcon", localized("关闭节点编辑", "Close node editor"));
+  setText('label[for="nodeProvider"]', localized("节点类型", "Node type"));
+  setText('label[for="nodeName"]', localized("节点名称", "Node name"));
+  setText('label[for="nodeUrl"]', localized("API 地址", "API URL"));
   setText('label[for="nodeApiKey"]', "API Key");
-  setText('label[for="nodeWorkflowUrl"]', "RunningHub workflow or AI app URL");
-  setText('label[for="nodeMaxConcurrency"]', "Maximum API concurrency");
-  setText(".node-enabled-row > span:first-child", "Enable node");
-  setText("#cancelNodeEdit", "Cancel");
-  setText("#nodeEditor button.primary", "Save node");
-  setTitle("#closeNodeManager", "Close node manager");
-  setTitle("#cancelNodeEditIcon", "Close node editor");
-  setTitle("#closeWorkflowManager", "Close workflow manager");
-  setTitle("#addWorkflowButton", "Add workflow");
-  setTitle("#cancelWorkflowEditIcon", "Close workflow editor");
-  setTitle("#refreshAssets", "Refresh assets");
-  document.querySelector("#assetFoldersPanel")?.setAttribute("aria-label", "Asset folders");
-  document.querySelector("#sidebarResizer")?.setAttribute("aria-label", "Resize asset library");
-  setTitle("#workflowControl", "Workflow");
-  setTitle("#nodeControl", "Inference node");
-  document.querySelector("#mentionMenu")?.setAttribute("aria-label", "Quick actions and images");
-  document.querySelector("#opsWindow")?.setAttribute("aria-label", "Runtime status and logs");
-  setText("#aiPromptSwitch > span:first-child", "Enable AI prompt assistance");
-  el("autoUpscale").setAttribute("aria-label", "Upscale after generation");
-  setText("#remoteDisconnectLabel", "Handle remote records when disconnected");
-  setText('#remoteDisconnectPolicy option[value="encrypt"]', "Encrypt");
-  setText('#remoteDisconnectPolicy option[value="delete"]', "Delete");
-  setText("#remoteRecordsKeyLabel", "Remote records key");
-  setText("#remoteRecordsKeyHelp", "At least 8 and at most 256 characters");
-  setTitle("#toggleRemoteRecordsKey", "Show key");
-  setText("#workflowEditorSubtitle", "Configure the API graph, field mappings, and target nodes");
-  setText("#workflowFileStatus", "Choose a ComfyUI API-format workflow");
-  setText("#workflowFileHelp", "If syncing fails, download the JSON, place it in ComfyUI's user workflows folder, then validate.");
-  setTitle("#addWorkflowFieldMapping", "Add field mapping");
-  setTitle("#addWorkflowReferenceMapping", "Add reference mapping");
-  setTitle("#closePeering", "Close device sharing");
-  setTitle("#closeGlobalSettings", "Close settings");
-  setTitle("#closeVideoUpscale", "Close");
-  setTitle("#cancelAutoUpscaleConfirm", "Close");
-  setTitle("#closeLocalAssets", "Close");
-  setTitle("#closeOldVideoCleanup", "Close");
-  setTitle("#closeLocalAssetPreview", "Close preview");
-  setTitle("#closeUnlockAssets", "Close");
-  setTitle("#closeAssetDetail", "Close asset details");
-  setTitle("#closeAssetFolderName", "Close");
-  setTitle("#closeAssetFolderPicker", "Close");
-  setText("#autoUpscaleConfirmSubtitle", "Choose the upscale plan to run after generation");
-  setLeadingText("#autoUpscaleCategoryLabel", "Upscale type");
-  setLeadingText("#autoUpscaleScaleLabel", "Upscale scale");
-  setText("#confirmAutoUpscaleLabel", "Confirm");
-  setText('#videoUpscaleCategory option[value="real"]', "Live action");
-  setText('#videoUpscaleCategory option[value="anime"]', "Animation");
+  setText('label[for="nodeWorkflowUrl"]', localized("RunningHub 工作流或 AI 应用地址", "RunningHub workflow or AI App URL"));
+  setText('label[for="nodeMaxConcurrency"]', localized("API 最大并发数", "Maximum API concurrency"));
+  setText(".node-enabled-row > span:first-child", localized("启用节点", "Enable node"));
+  setText("#cancelNodeEdit", t("cancel"));
+  setText("#nodeEditor button.primary", localized("保存节点", "Save node"));
+  setText('label[for="nodeHealthInterval"]', localized("节点状态刷新周期", "Node status refresh interval"));
+  setText(".node-settings-row span", localized("秒", "sec"));
+  setText("#saveNodeSettings", localized("保存", "Save"));
+
+  // Workflow manager & workflow editor modals
+  setText("#workflowDialogTitle", localized("工作流", "Workflows"));
+  setText("#workflowModal .node-dialog-header p", localized("ComfyUI API 格式 · 内置预设与自定义工作流", "ComfyUI API format · built-in presets and custom workflows"));
+  setTitle("#addWorkflowButton", localized("新增工作流", "Add workflow"));
+  setText("#addWorkflowButton span", localized("新增工作流", "Add workflow"));
+  setTitle("#closeWorkflowManager", localized("关闭工作流管理", "Close workflow manager"));
+  setText("#workflowEditorTitle", state.workflowEditingId ? localized("编辑工作流", "Edit workflow") : localized("新增工作流", "Add workflow"));
+  setText("#workflowEditorSubtitle", localized("配置 API 图、字段映射和目标节点", "Configure the API graph, field mappings, and target nodes"));
+  setTitle("#cancelWorkflowEditIcon", localized("关闭工作流编辑", "Close workflow editor"));
+  setText('label[for="workflowName"]', localized("工作流名称", "Workflow name"));
+  setText('label[for="workflowDescription"]', localized("工作流简介（可选）", "Workflow description (optional)"));
+  el("workflowDescription").placeholder = localized("填写后会原样展示", "Displayed as entered");
+  setText('label[for="workflowJsonFile"]', localized("API 工作流 JSON", "API workflow JSON"));
+  if (!state.workflowDraftJson) {
+    setText("#workflowFileStatus", localized("选择 ComfyUI 的 API 格式工作流", "Choose a ComfyUI API-format workflow"));
+  }
+  setText("#workflowFileHelp", localized("同步失败时，可下载 JSON 并上传到 ComfyUI 的 workflows 用户目录后执行校验。", "If syncing fails, download the JSON, place it in ComfyUI's user workflows folder, then validate."));
+  setText(".workflow-config-section:first-of-type h4", localized("通用字段映射", "Common field mappings"));
+  setTitle("#addWorkflowFieldMapping", localized("添加字段映射", "Add field mapping"));
+  setText(".workflow-config-section:nth-of-type(2) h4", localized("参考素材映射", "Reference mappings"));
+  setTitle("#addWorkflowReferenceMapping", localized("添加参考素材映射", "Add reference mapping"));
+  setText(
+    "#workflowReferenceHint",
+    localized(
+      "使用 ref_images / ref_videos / ref_audios 槽位映射时，可为每份素材自动创建加载节点；上限按官方模型：图片 9 张、视频 3 段、音频 3 段。",
+      "Slot mappings (ref_images / ref_videos / ref_audios) automatically create a loader for every file. Official limits: 9 images, 3 videos, and 3 audio clips."
+    )
+  );
+  setText('label[for="workflowStaticInputs"]', localized("静态输入 JSON", "Static inputs JSON"));
+  setText('label[for="workflowResultNode"]', localized("结果节点", "Result node"));
+  setText('label[for="workflowMediaType"]', localized("媒体类型", "Media type"));
+  setText("#workflowMediaType option[value=video]", localized("视频", "Video"));
+  setText("#workflowMediaType option[value=audio]", localized("音频", "Audio"));
+  setText("#workflowMediaType option[value=image]", localized("图片", "Image"));
+  setText(".workflow-targets legend", localized("目标 ComfyUI 节点", "Target ComfyUI nodes"));
+  setText(".workflow-visible-row > span:first-child", localized("显示在生成区", "Show in composer"));
+  setText("#cancelWorkflowEdit", t("cancel"));
+  setText("#workflowEditor button.primary", localized("保存并同步", "Save and sync"));
+
+  // Video upscale & auto-upscale confirmation modals
+  setText("#videoUpscaleTitle", t("videoUpscale"));
+  setText(
+    "#videoUpscaleSubtitle",
+    localized(
+      "选择超分类型与倍率",
+      "Choose the upscale type and scale. This runs an independent upscale workflow without changing your current selection."
+    )
+  );
+  setTitle("#closeVideoUpscale", t("close"));
+  setLeadingText("#videoUpscaleCategoryField", localized("超分类型", "Upscale type"));
+  setText('#videoUpscaleCategory option[value="real"]', localized("真人", "Live action"));
+  setText('#videoUpscaleCategory option[value="anime"]', localized("动画", "Animation"));
   setText('#videoUpscaleCategory option[value="3d"]', "3D");
-  setText('#autoUpscaleConfirmCategory option[value="real"]', "Live action");
-  setText('#autoUpscaleConfirmCategory option[value="anime"]', "Animation");
+  setLeadingText("#videoUpscaleScaleField", localized("超分倍率", "Upscale scale"));
+  setText("#cancelVideoUpscale", t("cancel"));
+  setText("#submitVideoUpscale span", localized("开始超分", "Start upscale"));
+
+  setText("#autoUpscaleConfirmTitle", localized("确认自动超分", "Confirm auto upscale"));
+  setText("#autoUpscaleConfirmSubtitle", localized("选择生成后执行的超分方案", "Choose the upscale plan to run after generation"));
+  setTitle("#cancelAutoUpscaleConfirm", t("close"));
+  setLeadingText("#autoUpscaleCategoryLabel", localized("超分类型", "Upscale type"));
+  setText('#autoUpscaleConfirmCategory option[value="real"]', localized("真人", "Live action"));
+  setText('#autoUpscaleConfirmCategory option[value="anime"]', localized("动画", "Animation"));
   setText('#autoUpscaleConfirmCategory option[value="3d"]', "3D");
-  setText("#localAssetsSubtitle", "Delete output files while keeping task and workflow records");
-  setText("#localAssetsSelectAllLabel", "Select all loaded assets");
-  setTitle("#clearOldVideos", "Delete video assets older than 30 days");
-  setText("#clearOldVideos span", "Clear videos older than 30 days");
-  setText("#deleteLocalArtifactsLabel", "Delete selected outputs");
-  setText("#oldVideoCleanupSubtitle", "The following items will be deleted after confirmation; task records are kept");
-  setText("#cancelOldVideoCleanup", "Cancel");
-  setText("#confirmOldVideoCleanup span", "Delete");
-  setText("#unlockAssetsTitle", "Unlock encrypted assets");
-  setText("#unlockAssetsKeyLabel", "Device key");
-  setTitle("#toggleUnlockAssetsKey", "Show key");
-  setText("#unlockAssetsSubmitLabel", "Unlock this device's assets");
-  setText("#assetFolderPickerTitle", "Choose a folder");
-  setText("#assetFolderPickerHint", "Choose the destination folder for the selected assets");
-  setText("#cancelAssetFolderName", "Cancel");
-  setText("#assetFolderNameForm button.primary", "Save");
-  setText("#incognitoStatus span", t("incognito"));
-  setTitle("#incognitoStatus", "Exit incognito mode");
-  setTitle("#closeSecret", "Close");
-  setText("#localAssetsTitle", "Manage local assets");
-  setText("#oldVideoCleanupTitle", "Clear videos older than 30 days");
-  setText("#autoUpscaleConfirmTitle", "Confirm auto upscale");
-  setTitle("#assetStatusFilter", "Asset status filter");
-  setTitle("#conversationDeviceFilter", "Conversation device filter");
-  setText("#conversationFilters span", "Device filter");
-  setText("#conversationFilterPanel label > span", "Show devices");
-  el("themeGrid").setAttribute("aria-label", "Display");
-  setText("#themeTitle", "Theme");
-  document.querySelector(".local-asset-preview-dialog")?.setAttribute("aria-label", "Local asset preview");
-  el("workflowSelect").setAttribute("aria-label", "Workflow");
-  document.querySelectorAll("select").forEach((select) => select.dispatchEvent(new Event("cs:sync")));
-  setText(".secret-dialog h2", "Incognito access");
-  setText('label[for="secretCode"]', "Access code");
-  setText(".secret-submit", "Enter incognito mode");
-  setText("#peeringTitle", "Device sharing");
-  setText("#peeringSubtitle", "Share this device's asset library on the local network");
-  setLeadingText("#machineName", "Device name");
-  setText(".peering-settings .switch-row > span:first-child", "Enable sharing");
-  setText(".peering-panel:first-child h3", "Local pairing key");
-  setText(".peering-panel:first-child p", "Provide this address and code to the other device");
-  setLeadingText("#peerAddress", "Local address");
-  setText("#peerConnectForm h3", "Connect another device");
-  setText("#peerConnectForm p", "Enter the address and current six-digit code from the other device");
-  setLeadingText("#peerConnectAddress", "Remote address");
-  setLeadingText("#peerConnectCode", "Remote code");
-  setText("#peerConnectForm button span", "Connect");
-  setText(".peering-connected h3", "Connected devices");
-  setLeadingText("#seed", "Random seed");
-  setText("#saSettingsTitle", "MiniMax H3 SA parameters");
-  setLeadingText("#saTauControl", "Sol-Attn tau");
-  setLeadingText("#saStartControl", "Acceleration start");
-  setLeadingText("#saEndControl", "Acceleration end");
-  setLeadingText("#saMinTokensControl", "Minimum tokens");
-  setLeadingText("#saDenoiseControl", "Stage 2 denoise");
-  setLeadingText("#saSinkControl", "Conditioning sink");
-  setLeadingText("#saDenseControl", "Dense blocks");
-  setLeadingText("#saMortonCurveControl", "Morton curve");
-  setText("#saInt8QkControl > span:first-child", "INT8 QK");
-  setText("#saInt8PvControl > span:first-child", "INT8 PV");
-  setText("#saMortonControl > span:first-child", "Morton token order");
-  setLeadingText("#aiBaseUrl", "OpenAI Base URL");
-  setLeadingText("#aiModel", "Model");
-  setLeadingText("#aiApiKey", "API Key");
-  setText("#settingsPanelModel > .switch-row > span:first-child", "Enable AI prompt assistance");
-  el("seed").placeholder = "Auto";
-  setTitle("#addReference", "Add reference files");
+  setLeadingText("#autoUpscaleScaleLabel", localized("超分倍率", "Upscale scale"));
+  setText("#cancelAutoUpscaleConfirmButton", t("cancel"));
+  setText("#confirmAutoUpscaleLabel", localized("确认提交", "Confirm"));
+
+  // Asset folder & incognito secret modals
+  setText("#assetFolderNameTitle", state.assetFolderNameEditId ? t("renameFolder") : t("newFolder"));
+  setText("#assetFolderNameHint", t("folderPurpose"));
+  setTitle("#closeAssetFolderName", t("close"));
+  setLeadingText(".asset-folder-name-field", t("folderName"));
+  setText("#cancelAssetFolderName", t("cancel"));
+  setText("#assetFolderNameForm button.primary", localized("保存", "Save"));
+
+  setText("#assetFolderPickerTitle", localized("选择文件夹", "Choose a folder"));
+  setText("#assetFolderPickerHint", localized("选择素材的目标文件夹", "Choose the destination folder for the selected assets"));
+  setTitle("#closeAssetFolderPicker", t("close"));
+
+  setText(".secret-dialog h2", localized("无痕授权", "Incognito access"));
+  setTitle("#closeSecret", t("close"));
+  setText('label[for="secretCode"]', localized("授权码", "Access code"));
+  setText(".secret-submit", localized("进入无痕模式", "Enter incognito mode"));
+
+  // Multi-device peering modal
+  setText("#peeringTitle", t("peering"));
+  setText("#peeringSubtitle", localized("在局域网或 Tailscale 网络内共享设备与推理节点", "Share devices and inference nodes across LAN or Tailscale"));
+  setTitle("#closePeering", localized("关闭多端互联", "Close device sharing"));
+  setLeadingText("#machineName", localized("本机名称", "Device name"));
+  setText(".peering-settings .switch-row > span:first-child", localized("开启互联", "Enable sharing"));
+  setText(".peering-panel:first-child h3", t("localPeerKey"));
+  setText(
+    ".peering-panel:first-child p",
+    localized(
+      "将以下局域网 / Tailscale 地址和 6 位配对码提供给其他客户端或安卓 APP",
+      "Share this LAN / Tailscale URL and 6-digit pairing code with another client or the Android app"
+    )
+  );
+  setLeadingText("#peerAddress", localized("本机首选地址", "Preferred local URL"));
+  setText("#peerConnectForm h3", localized("连接其他设备", "Connect another device"));
+  setTitle("#refreshNearbyPeers", localized("扫描附近局域网与 Tailscale 设备", "Scan nearby LAN and Tailscale devices"));
+  setText("#peerConnectForm p", localized("点选自动发现的设备或手动输入地址与 6 位配对码", "Pick a discovered device or enter its URL and 6-digit pairing code"));
+  setLeadingText("#peerConnectAddress", localized("对方地址", "Remote URL"));
+  if (el("peerConnectAddress")) {
+    el("peerConnectAddress").placeholder = localized("http://192.168.1.20:38193 或 Tailscale 地址", "http://192.168.1.20:38193 or Tailscale URL");
+  }
+  setLeadingText("#peerConnectCode", localized("对方验证码", "Pairing code"));
+  setText("#peerConnectForm button[type=submit] span", t("connectPeer"));
+  setText(".peering-connected h3", localized("已配对与连接设备", "Paired & connected devices"));
+  if (!state.peering) {
+    setText("#peerList .quiet", t("noPeers"));
+  }
+
+  // Global settings modal
+  setText("#globalSettingsTitle", localized("设置", "Settings"));
+  setText("#globalSettingsSubtitle", localized("本地应用与互联数据设置", "Model, appearance, system, and upload preferences"));
+  setTitle("#closeGlobalSettings", localized("关闭设置", "Close settings"));
+  document.querySelector("#globalSettingsModal .settings-tabs")?.setAttribute("aria-label", localized("设置分类", "Settings categories"));
   setText("#settingsTabModel", localized("模型", "Model"));
+  setText("#settingsTabAppearance", localized("显示", "Display"));
   setText("#settingsTabSystem", localized("系统", "System"));
   setText("#settingsTabUpload", localized("上传", "Upload"));
   setText("#settingsTabExperimental", localized("实验性功能", "Experimental"));
-  setText("#settingsPanelExperimental .switch-row > span:first-child", localized("绑定本地 ComfyUI 服务", "Bind local ComfyUI service"));
+  el("modelVariant")?.setAttribute("aria-label", localized("生成模型", "Generation model"));
+  el("executionMode")?.setAttribute("aria-label", localized("执行方案", "Execution mode"));
+  setText('#executionMode option[value="native"]', t("native"));
+  setText('#executionMode option[value="dual-sampling"]', t("dualSampling"));
+  setText('#executionMode option[value="digital-human"]', t("digitalHuman"));
+  setText('#executionMode option[value="video-upscale"]', t("videoUpscale"));
+
+  setLeadingText("#globalSeedControl", localized("随机种子", "Random seed"));
+  el("seed").placeholder = localized("自动", "Auto");
+  setText("#autoUpscaleControl > span:first-child", localized("生成后自动超分", "Upscale after generation"));
+  el("autoUpscale")?.setAttribute("aria-label", localized("生成后自动超分", "Upscale after generation"));
+  setText("#erosTierControl > span:first-child", localized("私密模式 10Eros-Max 模型版本", "Private mode 10Eros-Max model tier"));
+  setText('#erosModelTier option[value="auto"]', localized("自动判断（按显存自动匹配）", "Auto-detect (match available VRAM)"));
+  setText('#erosModelTier option[value="bf16"]', localized("BF16 原生混合版（40.2 GB · ≥48 GB 显存）", "BF16 Native Hybrid (40.2 GB · ≥48 GB VRAM)"));
+  setText('#erosModelTier option[value="int8"]', localized("INT8 高清量化版（22.9 GB · 24–48 GB 显存）", "INT8 High-Precision Quantized (22.9 GB · 24–48 GB VRAM)"));
+  setText('#erosModelTier option[value="w4a8-14gb"]', localized("W4A8 14GB 优化版（14.0 GB · 16–24 GB 显存）", "W4A8 14GB Optimized (14.0 GB · 16–24 GB VRAM)"));
+
+  setText("#saSettingsTitle", localized("MiniMax H3 SA 参数", "MiniMax H3 SA parameters"));
+  setLeadingText("#saTauControl", "Sol-Attn tau");
+  setLeadingText("#saStartControl", localized("加速开始比例", "Acceleration start"));
+  setLeadingText("#saEndControl", localized("加速结束比例", "Acceleration end"));
+  setLeadingText("#saMinTokensControl", localized("最小 token 数", "Minimum tokens"));
+  setLeadingText("#saDenoiseControl", localized("二阶段 denoise", "Stage 2 denoise"));
+  setLeadingText("#saSinkControl", localized("条件保留", "Conditioning sink"));
+  setLeadingText("#saDenseControl", localized("保持稠密的层", "Dense blocks"));
+  if (el("saDenseBlocks")) el("saDenseBlocks").placeholder = localized("例如：0,-1", "e.g. 0,-1");
+  setText("#saInt8QkControl > span:first-child", "INT8 QK");
+  setText("#saInt8PvControl > span:first-child", "INT8 PV");
+  setText("#saMortonControl > span:first-child", localized("Morton token 排序", "Morton token order"));
+  setLeadingText("#saMortonCurveControl", localized("Morton 曲线", "Morton curve"));
+
+  setText("#aiPromptSwitch > span:first-child", localized("启用 AI 提示词优化", "Enable AI prompt assistance"));
+  setLeadingText("#aiBaseUrl", "OpenAI Base URL");
+  setLeadingText("#aiModel", localized("模型", "Model"));
+  setLeadingText("#aiApiKey", "API Key");
+
+  el("themeGrid")?.setAttribute("aria-label", localized("界面主题", "Theme"));
+  el("messageStyleGrid")?.setAttribute("aria-label", localized("对话消息样式", "Conversation style"));
+  el("composerStyleGrid")?.setAttribute("aria-label", localized("输入框样式", "Composer style"));
+
+  setLeadingText("#globalHealthInterval", localized("节点状态查询周期（秒）", "Node health check interval (seconds)"));
+  const setSwitchLabel = (inputId, zh, en) => {
+    const labelSpan = el(inputId)?.closest(".switch-row")?.querySelector("span:first-child");
+    if (labelSpan) labelSpan.textContent = localized(zh, en);
+  };
+  setSwitchLabel("showRuntimeLogs", "显示运行日志", "Show runtime logs");
+  setSwitchLabel("showPeering", "显示连接互联入口", "Show device sharing entry");
+  setSwitchLabel("backupOutputs", "本地备份生成产物", "Back up generated outputs locally");
+  setSwitchLabel("runninghubEnabled", "启用 RunningHub 端点工作流", "Enable RunningHub endpoint workflows");
+  setSwitchLabel("excludeRunningHubAuto", "自动调度时排除 RunningHub 节点", "Exclude RunningHub nodes from auto scheduling");
+  setText("#runninghubHelp", localized("关闭后无法新增或修改 RunningHub 节点，已有节点仍会保留。", "When disabled, RunningHub nodes cannot be added or edited; existing nodes are kept."));
+  setText("#excludeRunningHubHelp", localized("开启后，选择「自动调度」的任务不会使用 RunningHub API 节点，需要手动选择 RunningHub 节点。", "When enabled, jobs using auto scheduling never run on RunningHub API nodes; select a RunningHub node manually instead."));
+  setText("#remoteDisconnectLabel", localized("互联断开时处理远程记录", "Handle remote records when disconnected"));
+  setText('#remoteDisconnectPolicy option[value="encrypt"]', localized("加密", "Encrypt"));
+  setText('#remoteDisconnectPolicy option[value="delete"]', localized("删除", "Delete"));
+  setText("#remoteRecordsKeyLabel", localized("远程记录密钥", "Remote records key"));
+  setText("#remoteRecordsKeyHelp", localized("至少 8 个字符，最多 256 个字符", "At least 8 and at most 256 characters"));
+  if (el("remoteRecordsKey")) {
+    setTitle("#toggleRemoteRecordsKey", el("remoteRecordsKey").type === "text" ? localized("隐藏密钥", "Hide key") : localized("显示密钥", "Show key"));
+  }
+
+  setSwitchLabel("autoCompressLargeImages", "大尺寸图片自动压缩", "Compress large reference images");
+  setText("#settingsPanelUpload .settings-help", localized("参考图片超过 1 MB 时在本地压缩后再上传。", "Images over 1 MB are compressed locally before upload."));
+
+  setSwitchLabel("bindLocalComfyui", "绑定本地 ComfyUI 服务", "Bind local ComfyUI service");
   setText(
     "#bindLocalComfyuiHelp",
     localized(
@@ -630,6 +901,8 @@ function applyStaticLocale() {
       "When enabled, ComfyUI nodes on this machine show a yellow Manageable badge; fill in a launch path in the node editor to start and stop that ComfyUI from the inference node panel. While the service runs the badge turns green and reads Managed."
     )
   );
+  setText("#localComfyCommandLabel", localized("ComfyUI 启动命令", "ComfyUI launch command"));
+  setText("#localComfyCommandHelp", localized("支持 {python}、{script}、{workdir}、{host}、{port} 占位符；默认使用当前 ComfyUI 启动方式。", "Placeholders: {python}, {script}, {workdir}, {host}, {port}. The default mirrors the current ComfyUI launch."));
   setText(
     "#bindLocalComfyuiEnvHelp",
     localized(
@@ -637,25 +910,162 @@ function applyStaticLocale() {
       "Launching prefers the node directory's private environment (venv, .venv, env) and falls back to the global Python environment. Failures are logged with the original error in Live logs."
     )
   );
-  document.querySelector(".settings-tabs")?.setAttribute("aria-label", localized("设置分类", "Settings categories"));
-  setTitle("#mentionTrigger", "Insert image or use a quick action");
-  setTitle("#optimizePrompt", "Optimize prompt");
-  setTitle("#reuseOutputAssetDetail", "Use generated output as input");
-  setTitle("#generateButton", "Generate");
-  setTitle("#closeAssets", "Close assets");
-  setTitle("#assetSearch", "Search assets");
-  setTitle("#assetStatusFilter", "Asset status filter");
-  setTitle("#assetGrid", "Generated assets");
-  setTitle("#openNodeManager", "Manage inference nodes");
-  setTitle("#openOps", "Activity log");
-  setTitle("#closeOps", "Close activity log");
-  setControlTitle("comfyNode", "Inference node");
-  setControlTitle("aspectRatio", "Aspect ratio");
-  setControlTitle("resolution", "Resolution");
-  setControlTitle("duration", "Duration");
-  setControlTitle("steps", "Sampling steps");
-  el("lyrics").placeholder = "Enter the lyrics or text this workflow needs...";
+  setText("#globalSettingsForm .settings-form-actions button span", localized("保存设置", "Save settings"));
+
+  // Local asset manager, per-user storage & cleanup modals
+  setText("#localAssetsTitle", localized("管理本地素材", "Manage local assets"));
+  setText(
+    "#localAssetsSubtitle",
+    localized(
+      "查看各账户占用与文件缓存，支持分用户清理产物或删除单个文件",
+      "Inspect per-account output usage and file caches; clean up by user or delete individual outputs"
+    )
+  );
+  setTitle("#closeLocalAssets", t("close"));
+  document.querySelector("#userStorageSection")?.setAttribute("aria-label", localized("各账户占用与文件缓存", "Per-account usage and file cache"));
+  setText("#userStorageTitle", localized("各账户产物占用与文件缓存", "Per-account outputs and file caches"));
+  if (!state.storageSummary) {
+    setText("#userStorageTotals", localized("加载中…", "Loading…"));
+  }
+  setTitle("#refreshStorageSummary", localized("刷新占用统计", "Refresh storage summary"));
+  setText("#localAssetsSelectAllLabel", localized("全选已加载素材", "Select all loaded assets"));
+  setText("#deleteLocalArtifactsLabel", localized("删除选中产物", "Delete selected outputs"));
+  setTitle("#clearOldVideos", localized("清除 30 天前视频素材", "Delete video assets older than 30 days"));
+  setText("#clearOldVideos span", localized("清除 30 天前视频", "Clear videos older than 30 days"));
+
+  setText("#oldVideoCleanupTitle", localized("清除 30 天前视频", "Clear videos older than 30 days"));
+  setText("#oldVideoCleanupSubtitle", localized("以下项目将在确认后删除，任务记录会保留", "The following items will be deleted after confirmation; task records are kept"));
+  if (el("oldVideoCleanupModal")?.hidden) {
+    setText("#oldVideoCleanupSummary", localized("0 项 · 0 B", "0 items · 0 B"));
+  }
+  setTitle("#closeOldVideoCleanup", t("close"));
+  setText("#cancelOldVideoCleanup", t("cancel"));
+  setText("#confirmOldVideoCleanup span", localized("确认清除", "Delete"));
+
+  if (el("confirmModal")?.hidden) {
+    setText("#confirmTitle", localized("确认删除", "Confirm deletion"));
+    setText("#confirmSubtitle", localized("此操作无法撤销", "This action cannot be undone"));
+    setText("#confirmCancel", t("cancel"));
+    setText("#confirmAccept", t("delete"));
+  }
+
+  document.querySelector(".local-asset-preview-dialog")?.setAttribute("aria-label", localized("本地素材预览", "Local asset preview"));
+  setTitle("#closeLocalAssetPreview", localized("关闭预览", "Close preview"));
+
+  setText("#unlockAssetsTitle", localized("解锁加密素材", "Unlock encrypted assets"));
+  setTitle("#closeUnlockAssets", t("close"));
+  setText("#unlockAssetsKeyLabel", localized("所属设备密钥", "Device key"));
+  if (el("unlockAssetsKey")) {
+    setTitle("#toggleUnlockAssetsKey", el("unlockAssetsKey").type === "text" ? localized("隐藏密钥", "Hide key") : localized("显示密钥", "Show key"));
+  }
+  setText("#unlockAssetsSubmitLabel", localized("解锁该设备素材", "Unlock this device's assets"));
+
+  // Account gate & user storage purge authorization modals
+  setText("#accountGateTitle", localized("选择访问身份", "Choose access identity"));
+  setText(
+    "#accountGateSubtitle",
+    localized(
+      "登录账户后生成的私有内容仅对自己可见，公共无归属资源对所有人可见",
+      "Files generated while signed in stay private to your account; public unassigned files remain visible to everyone"
+    )
+  );
+  setTitle("#closeAccountGate", t("close"));
+  setText("#accountContinueActive span", localized("以当前账户继续", "Continue with this account"));
+  setText("#accountSwitchAnother span", localized("切换其他账户", "Switch account"));
+  setText("#accountLogoutButton span", localized("退出并以访客身份继续", "Sign out & continue as guest"));
+  document.querySelector(".account-mode-tabs")?.setAttribute("aria-label", localized("登录或注册", "Sign in or register"));
+  setText("#accountModeLogin", localized("登录账户", "Sign in"));
+  setText("#accountModeRegister", localized("注册新账户", "Create account"));
+  setText("#accountUsernameLabel", localized("用户名", "Username"));
+  if (el("accountUsername")) el("accountUsername").placeholder = localized("输入 2–40 位用户名", "Enter 2–40 character username");
+  setText("#accountPasswordLabel", localized("密码", "Password"));
+  if (el("accountPassword")) el("accountPassword").placeholder = localized("输入 4 位以上密码", "Enter password (4+ characters)");
+  setText("#accountRememberLabel", localized("在此设备记住登录状态", "Keep me signed in on this device"));
+  setText("#accountGuestLabel", localized("不登录，直接进入（显示公共无归属文件）", "Continue without signing in (public unassigned files)"));
+  syncAccountGateActiveCopy();
+  setAccountAuthMode(state.accountMode || "login");
+
+  setText("#userPurgeTitle", localized("验证账户清理权限", "Authorize storage cleanup"));
+  setTitle("#closeUserPurgeAuth", t("close"));
+  setText("#userPurgePasswordLabel", localized("输入该账户密码或管理员密码", "Enter this account's password or an admin password"));
+  setText("#cancelUserPurgeAuth", t("cancel"));
+  setText("#confirmUserPurgeLabel", localized("确认清理", "Confirm cleanup"));
+
+  syncNodeProviderFields();
+  renderThemeOptions();
+  document.querySelectorAll("select").forEach((select) => select.dispatchEvent(new Event("cs:sync")));
   syncHeaderTips();
+}
+
+function setLocale(nextLocale) {
+  const normalized = nextLocale === "en" ? "en" : "zh-CN";
+  if (state.locale === normalized) return;
+  state.locale = normalized;
+  try {
+    localStorage.setItem("h3-locale", normalized);
+  } catch {
+    /* storage disabled */
+  }
+  applyStaticLocale();
+  updateIncognitoUi();
+  renderWorkflowOptions();
+  renderWorkflowList();
+  renderHealthState(state.nodes, state.queue.filter((job) => job.status === "queued").length);
+  updateModelUi();
+  renderReferences();
+  renderMentionMenu();
+  renderAiConfig();
+  renderManagedNodes();
+  renderAssetFolders();
+  if (!el("assetFolderPickerModal").hidden) renderAssetFolderPicker();
+  updateConversationDevices(state.conversationDevices || []);
+  renderConversationFeed("preserve");
+  renderCombinedRuntime();
+  renderPeeringStatus();
+  renderStorageSummary();
+  renderLocalAssetManager();
+  if (!el("workflowEditorModal").hidden) {
+    document.querySelectorAll("#workflowFieldMappings [data-workflow-field]").forEach((sel) => {
+      Array.from(sel.options).forEach((opt) => {
+        const match = WORKFLOW_FIELDS.find(([val]) => val === opt.value);
+        if (match) opt.textContent = localized(match[1], match[2]);
+      });
+    });
+    document.querySelectorAll("#workflowReferenceMappings .workflow-mapping-row").forEach((row) => {
+      const reqSpan = row.querySelector(".workflow-required-option span");
+      if (reqSpan) reqSpan.textContent = localized("必需", "Required");
+      updateWorkflowMappingInputOptions(row, { reference: true });
+    });
+    document.querySelectorAll("#workflowFieldMappings [data-remove-mapping], #workflowReferenceMappings [data-remove-mapping]").forEach((btn) => {
+      btn.title = localized("移除映射", "Remove mapping");
+      btn.setAttribute("aria-label", btn.title);
+    });
+    renderWorkflowTargets(
+      Array.from(el("workflowTargetNodes")?.querySelectorAll("input:checked") || []).map((i) => i.value)
+    );
+  }
+  if (!el("userPurgeAuthModal").hidden && state.pendingPurge) {
+    const scope = state.pendingPurge.scope;
+    const scopeLabel = scope === "cache"
+      ? localized("参考文件缓存", "reference file cache")
+      : scope === "outputs"
+        ? localized("生成产物文件", "generated output files")
+        : localized("全部产物与文件缓存", "all outputs and file cache");
+    const targetName = state.pendingPurge.isUnassigned
+      ? localized("公共无归属文件", "Public unassigned files")
+      : state.pendingPurge.username;
+    el("userPurgeTargetHint").textContent = localized(
+      `目标：${targetName} · 清理${scopeLabel}`,
+      `Target: ${targetName} · Clear ${scopeLabel}`
+    );
+  }
+  state.assetDetailWindows.forEach((record) => {
+    localizeAssetDetailWindowChrome(record.node, record.expanded);
+    if (record.job) renderAssetDetail(record.job, record.node);
+  });
+  document.querySelectorAll("select").forEach((select) => select.dispatchEvent(new Event("cs:sync")));
+  syncHeaderTips();
+  refreshIcons();
 }
 
 function statusLabel(status) {
@@ -722,7 +1132,7 @@ function togglePasswordField(inputId, buttonId) {
   const visible = input.type === "text";
   input.type = visible ? "password" : "text";
   button.innerHTML = icon(visible ? "eye" : "eye-off");
-  button.title = visible ? localized("显示密钥", "Hide key") : localized("隐藏密钥", "Show key");
+  button.title = visible ? localized("显示密钥", "Show key") : localized("隐藏密钥", "Hide key");
   button.setAttribute("aria-label", button.title);
   refreshIcons();
 }
@@ -829,7 +1239,7 @@ function formatElapsed(seconds) {
 }
 
 function shortTitle(job) {
-  const value = job.title || job.request?.prompt || job.id;
+  const value = localizeRuntimeMessage(job.title) || job.request?.prompt || job.id;
   return String(value).replaceAll("\n", " ").slice(0, 42);
 }
 
@@ -1058,9 +1468,10 @@ function platformKind() {
 
 function launchPathPlaceholder() {
   const platform = platformKind();
-  if (platform === "macos") return "/Users/you/ComfyUI 或 /Users/you/ComfyUI/main.py";
-  if (platform === "linux") return "~/ComfyUI 或 ~/ComfyUI/main.py";
-  return "D:\\ComfyUI 或 D:\\ComfyUI\\main.py";
+  const orWord = localized("或", "or");
+  if (platform === "macos") return `/Users/you/ComfyUI ${orWord} /Users/you/ComfyUI/main.py`;
+  if (platform === "linux") return `~/ComfyUI ${orWord} ~/ComfyUI/main.py`;
+  return `D:\\ComfyUI ${orWord} D:\\ComfyUI\\main.py`;
 }
 
 function syncLocalComfyFields() {
@@ -1226,7 +1637,7 @@ function renderManagedNodes() {
     const preparing = state.builtinPreparingNodes.has(node.id) || Boolean(builtinInfo?.installing);
     const transition = runtime?.status === "starting" || runtime?.status === "stopping" || preparing;
     const powerLabel = preparing
-      ? (builtinInfo?.stage || localized("部署环境中…", "Provisioning…"))
+      ? (localizeRuntimeMessage(builtinInfo?.stage) || localized("部署环境中…", "Provisioning…"))
       : localComfyStatusLabel(runtime);
     const canPower = takeover && (isBuiltin || Boolean(String(node.launch_path || "").trim()));
     const power = canPower
@@ -1447,9 +1858,9 @@ async function deleteNode(nodeId) {
 }
 
 const WORKFLOW_FIELDS = [
-  ["prompt", "提示词"], ["lyrics", "歌词"], ["width", "宽度"], ["height", "高度"],
-  ["ratio", "画面比例"], ["megapixels", "像素（MP）"],
-  ["duration", "时长"], ["num_frames", "帧数"], ["steps", "步数"], ["seed", "随机种子"],
+  ["prompt", "提示词", "Prompt"], ["lyrics", "歌词", "Lyrics"], ["width", "宽度", "Width"], ["height", "高度", "Height"],
+  ["ratio", "画面比例", "Aspect ratio"], ["megapixels", "像素（MP）", "Megapixels (MP)"],
+  ["duration", "时长", "Duration"], ["num_frames", "帧数", "Frame count"], ["steps", "步数", "Steps"], ["seed", "随机种子", "Random seed"],
 ];
 
 // Conditioning nodes expose link-style reference inputs such as
@@ -1549,7 +1960,7 @@ function updateWorkflowMappingInputOptions(row, { reference = false } = {}) {
 
 function renderWorkflowFieldMapping(mapping = {}) {
   const nodeId = mapping.node_id || Object.keys(state.workflowDraftJson || {})[0] || "";
-  const fieldOptions = WORKFLOW_FIELDS.map(([value, label]) => `<option value="${value}"${mapping.field === value ? " selected" : ""}>${state.locale === "en" ? value : label}</option>`).join("");
+  const fieldOptions = WORKFLOW_FIELDS.map(([value, labelZh, labelEn]) => `<option value="${value}"${mapping.field === value ? " selected" : ""}>${localized(labelZh, labelEn)}</option>`).join("");
   const row = document.createElement("div");
   row.className = "workflow-mapping-row";
   row.innerHTML = `<select data-workflow-field aria-label="${localized("生成字段", "Field")}">${fieldOptions}</select>${workflowNodeSelect(state.workflowDraftJson, nodeId, "workflow-node-select")}<select data-workflow-input aria-label="${localized("节点输入", "Node input")}"></select><button type="button" data-remove-mapping title="${localized("移除映射", "Remove mapping")}" aria-label="${localized("移除映射", "Remove mapping")}">${icon("trash-2")}</button>`;
@@ -3051,7 +3462,6 @@ function renderAssetFolderCard(folder) {
 function hasConnectedStudioPeers() {
   return Boolean(
     !state.incognito
-    && !state.currentUser
     && state.peering?.sharing_enabled
     && (state.peering?.peers || []).some((peer) => (peer.peer_kind || "studio") === "studio")
   );
@@ -3328,7 +3738,7 @@ function renderAssetCard(job) {
     : "";
   return `<article class="asset-card${editable ? " editable" : ""}${selected ? " selected" : ""}" data-asset-job="${escapeHtml(job.id)}" data-asset-output="${editable ? "false" : draggable}" data-asset-editable="${editable}" draggable="${draggable}" tabindex="0" aria-label="${escapeHtml(executionModeLabel(job))}, ${escapeHtml(modelLabel(job))}, ${escapeHtml(statusLabel(job.status))}">
     <div class="asset-preview${audio || mediaType === "file" ? " music" : ""}">${select}${preview}${assetAction(job)}</div>
-    <div class="asset-meta${renameAction ? " has-rename" : ""}"><span class="task-status ${job.status}"></span><strong title="${escapeHtml(job.title || modelLabel(job))}">${escapeHtml(shortTitle(job))}</strong><small class="asset-plan ${executionModeClass(job)}">${escapeHtml(executionModeLabel(job))}</small>${owner}<time>${escapeHtml(assetNodeLabel(job))}</time><time>${t("overallTime")} ${formatElapsed(job.elapsed_seconds)}</time>${renameAction}</div>
+    <div class="asset-meta${renameAction ? " has-rename" : ""}"><span class="task-status ${job.status}"></span><strong title="${escapeHtml(localizeRuntimeMessage(job.title) || modelLabel(job))}">${escapeHtml(shortTitle(job))}</strong><small class="asset-plan ${executionModeClass(job)}">${escapeHtml(executionModeLabel(job))}</small>${owner}<time>${escapeHtml(assetNodeLabel(job))}</time><time>${t("overallTime")} ${formatElapsed(job.elapsed_seconds)}</time>${renameAction}</div>
   </article>`;
 }
 
@@ -3343,7 +3753,8 @@ function renderAssetDirectoryHeader() {
     : state.assetFolders.find((item) => item.id === state.assetFolderId);
   if (!folder) return "";
   const kind = state.assetFolderId === "__unfiled__" ? "unfiled" : "folder";
-  return `<div class="asset-directory-header" data-directory-folder-id="${escapeHtml(state.assetFolderId)}">${folderGlyph(kind)}<span class="asset-directory-copy"><strong>${escapeHtml(folder.name)}</strong><small>${Number(folder.count || state.assetTotal)} ${localized("项素材", "assets")}</small></span></div>`;
+  const folderDisplayName = state.assetFolderId === "__unfiled__" ? t("unfiled") : folder.name;
+  return `<div class="asset-directory-header" data-directory-folder-id="${escapeHtml(state.assetFolderId)}">${folderGlyph(kind)}<span class="asset-directory-copy"><strong>${escapeHtml(folderDisplayName)}</strong><small>${Number(folder.count || state.assetTotal)} ${localized("项素材", "assets")}</small></span></div>`;
 }
 
 function renderAssets(total = state.assetTotal) {
@@ -4323,7 +4734,7 @@ function renderGridJobCard(job) {
   const request = job.request || {};
   const active = isActive(job);
   const progress = Math.max(0, Math.min(100, Math.round(Number(job.progress) || 0)));
-  const title = job.error || job.stage || statusLabel(job.status);
+  const title = localizeRuntimeMessage(job.error || job.stage) || statusLabel(job.status);
   const prompt = markdownPlainText(request.prompt || request.runninghub_workflow_name || shortTitle(job));
   const params = [
     executionModeLabel(job),
@@ -4397,7 +4808,8 @@ function renderJobExchange(job) {
   const audio = mediaType === "audio";
   const runningHub = request.provider === "runninghub";
   const active = isActive(job);
-  const detail = job.error || (job.queue_position ? `${t("queuePosition")} ${job.queue_position}` : job.stage);
+  const stageText = localizeRuntimeMessage(job.stage);
+  const detail = localizeRuntimeMessage(job.error) || (job.queue_position ? `${t("queuePosition")} ${job.queue_position}` : stageText);
   const sourceLabel = job.owner_name ? `<span class="message-source">${icon("tag")} ${escapeHtml(job.owner_name)}</span>` : "";
   const incognito = request.incognito
     ? `<span class="message-mode">${icon("scan-eye")} ${t("incognito")}${job.expires_at ? ` · ${formatTime(job.expires_at, true)} ${t("destroy")}` : ""}</span>`
@@ -4409,7 +4821,7 @@ function renderJobExchange(job) {
     assistantBody = minimalOutputBanner(job, detail);
   } else if (active) {
     assistantBody = `<div class="generation-progress">
-      <div><span class="progress-stage"><i></i>${escapeHtml(job.stage || statusLabel(job.status))}</span><b>${job.progress || 0}%</b></div>
+      <div><span class="progress-stage"><i></i>${escapeHtml(stageText || statusLabel(job.status))}</span><b>${job.progress || 0}%</b></div>
       <div class="progress-track"><span style="width:${Math.max(0, Math.min(100, job.progress || 0))}%"></span></div>
       <small>${escapeHtml(detail || statusLabel(job.status))}</small>
     </div>`;
@@ -4587,7 +4999,7 @@ function renderAssetDetail(job, windowNode = el("assetDetailModal")) {
   const preview = active
     ? `<div class="asset-detail-progress">
         <span class="grid-progress-ring" style="--progress:${progress * 3.6}deg"><span>${progress}%</span></span>
-        <div><strong>${escapeHtml(job.stage || statusLabel(job.status))}</strong><p>${escapeHtml(job.queue_position ? `${t("queuePosition")} ${job.queue_position}` : statusLabel(job.status))}</p></div>
+        <div><strong>${escapeHtml(localizeRuntimeMessage(job.stage) || statusLabel(job.status))}</strong><p>${escapeHtml(job.queue_position ? `${t("queuePosition")} ${job.queue_position}` : statusLabel(job.status))}</p></div>
       </div>`
     : job.asset_deleted
     ? `<div class="asset-detail-placeholder">${icon("file-x-2")}<span>${t("assetDeleted")}</span></div>`
@@ -4669,20 +5081,7 @@ async function openAssetDetail(jobId) {
   const windowNode = el("assetDetailTemplate").content.cloneNode(true).firstElementChild;
   const cascade = Math.min(state.assetDetailWindowOrder.length * 28, 168);
   windowNode.querySelector("#assetDetailTitle").textContent = t("assetDetail");
-  const detailClose = windowNode.querySelector("#closeAssetDetail");
-  if (detailClose) {
-    detailClose.title = localized("关闭素材详情", "Close asset details");
-    detailClose.setAttribute("aria-label", localized("关闭素材详情", "Close asset details"));
-  }
-  windowNode.querySelector("[data-detail-toggle] span").textContent = localized("详情", "Details");
-  windowNode.querySelector("[data-detail-toggle]").title = localized("显示详情", "Show details");
-  windowNode.querySelector("[data-detail-toggle]").setAttribute("aria-label", localized("显示详情", "Show details"));
-  windowNode.querySelector("#deleteAssetDetail span").textContent = t("deleteRecord");
-  windowNode.querySelector("#renameAssetDetail span").textContent = localized("重命名文件", "Rename file");
-  windowNode.querySelector("#reuseOutputAssetDetail span").textContent = t("useAsInput");
-  windowNode.querySelector("#upscaleVideoAssetDetail span").textContent = t("videoUpscale");
-  windowNode.querySelector("#regenerateAssetDetail span").textContent = t("regenerate");
-  windowNode.querySelector("#reuseAssetDetail span").textContent = t("reuse");
+  localizeAssetDetailWindowChrome(windowNode, false);
   windowNode.dataset.detailWindowId = windowId;
   windowNode.dataset.detailJobId = jobId;
   windowNode.style.setProperty("--detail-window-index", String(state.assetDetailWindowOrder.length));
@@ -5295,12 +5694,12 @@ function renderQueue(queue) {
     if (isAnonymousQueueJob(job)) {
       return `<div class="queue-row">
         <span class="queue-position">${job.status === "running" ? icon("loader-circle") : job.queue_position}</span>
-        <span><strong>${escapeHtml(job.stage || localized("有任务正在运行中", "A task is running"))}</strong></span>
+      <span><strong>${escapeHtml(localizeRuntimeMessage(job.stage) || localized("有任务正在运行中", "A task is running"))}</strong></span>
       </div>`;
     }
     return `<div class="queue-row" data-scroll-job="${job.id}">
       <span class="queue-position">${job.status === "running" ? icon("loader-circle") : job.queue_position}</span>
-      <span><strong>${escapeHtml(shortTitle(job))}</strong><small>${escapeHtml(nodeLabel(job))} · ${escapeHtml(executionModeLabel(job))} · ${escapeHtml(job.stage || statusLabel(job.status))} · ${job.progress || 0}% · ${formatElapsed(job.elapsed_seconds)}</small></span>
+      <span><strong>${escapeHtml(shortTitle(job))}</strong><small>${escapeHtml(nodeLabel(job))} · ${escapeHtml(executionModeLabel(job))} · ${escapeHtml(localizeRuntimeMessage(job.stage) || statusLabel(job.status))} · ${job.progress || 0}% · ${formatElapsed(job.elapsed_seconds)}</small></span>
       <button type="button" data-job-action="cancel" data-job-id="${job.id}" title="${localized("取消任务", "Cancel task")}" aria-label="${localized("取消任务", "Cancel task")}">${icon("square")}</button>
     </div>`;
   }).join("") : `<p class="quiet">${state.locale === "en" ? "Queue empty" : "队列为空"}</p>`;
@@ -5325,7 +5724,7 @@ function renderLogs(logs) {
     return `<div class="log-row ${item.level === "error" ? "error" : ""}">
       <time>${formatTime(item.timestamp)}</time>
       ${jobLink}
-      <p>${source}${node}${escapeHtml(item.message)}${progress}</p>
+      <p>${source}${node}${escapeHtml(localizeRuntimeMessage(item.message))}${progress}</p>
     </div>`;
   }).join("") : `<p class="quiet">${state.locale === "en" ? "Waiting for events" : "等待事件"}</p>`;
   requestAnimationFrame(() => {
@@ -5439,14 +5838,16 @@ async function refreshActiveIncognitoJobs() {
   });
 }
 
-function renderAiConfig(config) {
-  state.aiConfig = config;
-  el("aiEnabled").checked = Boolean(config.enabled);
-  el("aiBaseUrl").value = config.base_url || "";
-  el("aiModel").value = config.model || "";
-  el("aiApiKey").value = "";
-  el("aiApiKey").placeholder = config.has_api_key ? t("aiKeyReplace") : "sk-…";
-  el("aiApiKeyStatus").textContent = config.has_api_key ? t("aiKeySaved") : t("aiKeyEmpty");
+function renderAiConfig(config = state.aiConfig) {
+  const safe = config || { enabled: false, base_url: "", model: "", has_api_key: false };
+  state.aiConfig = safe;
+  const preserveTypedKey = config === state.aiConfig && el("aiApiKey")?.value;
+  el("aiEnabled").checked = Boolean(safe.enabled);
+  el("aiBaseUrl").value = safe.base_url || "";
+  el("aiModel").value = safe.model || "";
+  if (!preserveTypedKey) el("aiApiKey").value = "";
+  el("aiApiKey").placeholder = safe.has_api_key ? t("aiKeyReplace") : "sk-…";
+  el("aiApiKeyStatus").textContent = safe.has_api_key ? t("aiKeySaved") : t("aiKeyEmpty");
 }
 
 async function loadAiConfig() {
@@ -5740,12 +6141,13 @@ function renderLocalAssetManager() {
         : asset.file_name || formatTime(asset.created_at, true);
     const mediaType = asset.media_type || "file";
     const audioOrFile = mediaType === "audio" || mediaType === "file";
-    return `<article class="asset-card local-asset-card" data-local-asset-id="${escapeHtml(asset.id)}" tabindex="0" aria-label="${escapeHtml(asset.name)}">
+    const displayAssetName = localizeRuntimeMessage(asset.name);
+    return `<article class="asset-card local-asset-card" data-local-asset-id="${escapeHtml(asset.id)}" tabindex="0" aria-label="${escapeHtml(displayAssetName)}">
       <div class="asset-preview${audioOrFile ? " music" : ""}">
-        ${asset.can_delete ? `<label class="local-asset-select" data-local-asset-select><input type="checkbox" value="${escapeHtml(asset.id)}" aria-label="${localized("选择", "Select")} ${escapeHtml(asset.name)}" ${state.localAssetSelected.has(asset.id) ? "checked" : ""}></label>` : ""}
+        ${asset.can_delete ? `<label class="local-asset-select" data-local-asset-select><input type="checkbox" value="${escapeHtml(asset.id)}" aria-label="${localized("选择", "Select")} ${escapeHtml(displayAssetName)}" ${state.localAssetSelected.has(asset.id) ? "checked" : ""}></label>` : ""}
         ${localAssetPreviewMarkup(asset)}
       </div>
-      <div class="asset-meta"><span class="task-status completed"></span><strong title="${escapeHtml(asset.name)}">${escapeHtml(asset.name)}</strong><small class="asset-plan">${escapeHtml(localAssetTypeLabel(mediaType))}</small><span class="asset-owner" title="${localized("来源：", "Source: ")}${escapeHtml(asset.owner_name)}">${icon("tag")}<span>${escapeHtml(asset.owner_name)}</span></span><time title="${escapeHtml(encryptedMessage)}">${escapeHtml(encryptedMessage)}</time></div>
+      <div class="asset-meta"><span class="task-status completed"></span><strong title="${escapeHtml(displayAssetName)}">${escapeHtml(displayAssetName)}</strong><small class="asset-plan">${escapeHtml(localAssetTypeLabel(mediaType))}</small><span class="asset-owner" title="${localized("来源：", "Source: ")}${escapeHtml(asset.owner_name)}">${icon("tag")}<span>${escapeHtml(asset.owner_name)}</span></span><time title="${escapeHtml(encryptedMessage)}">${escapeHtml(encryptedMessage)}</time></div>
     </article>`;
   }).join("");
   const loading = state.localAssetLoading
@@ -5779,6 +6181,9 @@ function renderStorageSummary() {
   container.innerHTML = users.length
     ? users.map((bucket) => {
       const uid = String(bucket.user_id || "");
+      const displayName = bucket.is_unassigned
+        ? localized("公共无归属文件（所有人可见）", "Public unassigned files (visible to everyone)")
+        : bucket.username;
       const hasOutputs = Number(bucket.output_bytes || 0) > 0;
       const hasCache = Number(bucket.cache_bytes || 0) > 0;
       const hasAny = hasOutputs || hasCache;
@@ -5789,7 +6194,7 @@ function renderStorageSummary() {
       ].filter(Boolean).join("");
       return `<div class="user-storage-row" data-storage-user="${escapeHtml(uid)}">
         <div class="user-storage-meta">
-          <div class="user-storage-title"><strong>${escapeHtml(bucket.username)}</strong>${badges}</div>
+          <div class="user-storage-title"><strong>${escapeHtml(displayName)}</strong>${badges}</div>
           <div class="user-storage-metrics">${escapeHtml(localized(
             `任务 ${bucket.job_count || 0} 条 · 产物 ${bucket.output_count || 0} 项 (${formatBytes(bucket.output_bytes, "0 B")}) · 文件缓存 ${bucket.cache_count || 0} 项 (${formatBytes(bucket.cache_bytes, "0 B")})`,
             `Tasks ${bucket.job_count || 0} · Outputs ${bucket.output_count || 0} (${formatBytes(bucket.output_bytes, "0 B")}) · Cache ${bucket.cache_count || 0} (${formatBytes(bucket.cache_bytes, "0 B")})`
@@ -5842,11 +6247,14 @@ async function requestUserStoragePurge(userId, scope) {
     : scope === "outputs"
       ? localized("生成产物文件", "generated output files")
       : localized("全部产物与文件缓存", "all outputs and file cache");
+  const displayName = bucket.is_unassigned
+    ? localized("公共无归属文件", "Public unassigned files")
+    : bucket.username;
   if (bucket.requires_password) {
-    state.pendingPurge = { userId: String(userId || ""), scope, username: bucket.username };
+    state.pendingPurge = { userId: String(userId || ""), scope, username: bucket.username, isUnassigned: Boolean(bucket.is_unassigned) };
     el("userPurgeTargetHint").textContent = localized(
-      `目标：${bucket.username} · 清理${scopeLabel}`,
-      `Target: ${bucket.username} · Clear ${scopeLabel}`
+      `目标：${displayName} · 清理${scopeLabel}`,
+      `Target: ${displayName} · Clear ${scopeLabel}`
     );
     el("userPurgePassword").value = "";
     el("userPurgeError").textContent = "";
@@ -5859,7 +6267,7 @@ async function requestUserStoragePurge(userId, scope) {
   const confirmed = await confirmAction({
     title: localized("清理账户存储", "Purge user storage"),
     subtitle: localized("任务元数据会保留（无痕产物除外）", "Task metadata will be retained"),
-    message: localized(`确认清理「${bucket.username}」的${scopeLabel}？`, `Purge ${scopeLabel} for "${bucket.username}"?`),
+    message: localized(`确认清理「${displayName}」的${scopeLabel}？`, `Purge ${scopeLabel} for "${displayName}"?`),
     icon: "trash-2",
   });
   if (!confirmed) return;
@@ -7023,8 +7431,7 @@ window.addEventListener("pointermove", moveAssetDetailDrag);
 window.addEventListener("pointerup", stopAssetDetailDrag);
 window.addEventListener("pointercancel", stopAssetDetailDrag);
 el("languageToggle").addEventListener("click", () => {
-  localStorage.setItem("h3-locale", state.locale === "en" ? "zh-CN" : "en");
-  window.location.reload();
+  setLocale(state.locale === "en" ? "zh-CN" : "en");
 });
 
 ["aiEnabled", "aiBaseUrl", "aiModel", "aiApiKey"].forEach((id) => el(id).addEventListener("change", () => {
@@ -7505,6 +7912,22 @@ window.addEventListener("resize", () => {
   requestAnimationFrame(updateScrollFades);
 });
 
+function hasPromptedAccountGate() {
+  try {
+    return localStorage.getItem(ACCOUNT_GATE_PROMPTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markAccountGatePrompted() {
+  try {
+    localStorage.setItem(ACCOUNT_GATE_PROMPTED_KEY, "1");
+  } catch {
+    /* storage disabled */
+  }
+}
+
 function updateAccountHeaderBadge() {
   const btn = el("openAccountGate");
   const text = el("accountBadgeText");
@@ -7512,13 +7935,37 @@ function updateAccountHeaderBadge() {
   if (state.currentUser) {
     text.textContent = state.currentUser.username;
     btn.classList.add("is-logged-in");
-    btn.title = localized(`当前登录账户：${state.currentUser.username}（点击切换或退出）`, `Logged in as ${state.currentUser.username}`);
+    btn.title = localized(
+      `当前登录账户：${state.currentUser.username}（可查看个人私有与公共文件，点击切换或退出）`,
+      `Signed in as ${state.currentUser.username} (private + public files; click to switch or sign out)`
+    );
   } else {
     text.textContent = localized("未登录", "Guest");
     btn.classList.remove("is-logged-in");
-    btn.title = localized("未登录（仅可见无账户归属文件，点击登录或注册）", "Not logged in (unassigned files only)");
+    btn.title = localized(
+      "未登录（当前可查看公共无归属文件，点击登录或注册）",
+      "Not signed in (viewing public unassigned files; click to sign in or register)"
+    );
   }
   btn.setAttribute("aria-label", btn.title);
+  btn.dataset.tip = btn.title;
+}
+
+function syncAccountGateActiveCopy() {
+  if (el("accountActiveName") && state.currentUser) {
+    el("accountActiveName").textContent = state.currentUser.username;
+  }
+  if (el("accountActiveRole")) {
+    el("accountActiveRole").textContent = state.currentUser?.is_admin
+      ? localized(
+        "管理员账户 · 新生成内容仅对当前账户可见，同时可查看公共无归属文件",
+        "Admin account · New outputs stay private to this account; public unassigned files remain visible"
+      )
+      : localized(
+        "已登录账户 · 新生成内容仅对当前账户可见，同时可查看公共无归属文件",
+        "Signed-in account · New outputs stay private to this account; public unassigned files remain visible"
+      );
+  }
 }
 
 function setAccountAuthMode(mode) {
@@ -7562,10 +8009,7 @@ function openAccountGate({ blocking = false, forceForm = false } = {}) {
   if (activeCard) activeCard.hidden = !showActive;
   if (authBox) authBox.hidden = showActive;
   if (showActive && state.currentUser) {
-    el("accountActiveName").textContent = state.currentUser.username;
-    el("accountActiveRole").textContent = state.currentUser.is_admin
-      ? localized("管理员账户 · 生成内容仅对当前账户可见", "Admin account · Generated files are private to this account")
-      : localized("已登录账户 · 生成内容仅对当前账户可见", "Signed-in account · Generated files are private to this account");
+    syncAccountGateActiveCopy();
   } else {
     setAccountAuthMode(state.accountMode || "login");
   }
@@ -7579,6 +8023,7 @@ function openAccountGate({ blocking = false, forceForm = false } = {}) {
 }
 
 function resolveAccountGate() {
+  markAccountGatePrompted();
   state.accountGateBlocking = false;
   el("accountGateModal").hidden = true;
   const anyOpen = [...document.querySelectorAll(".modal-overlay:not(#accountGateModal), .secret-overlay, .asset-detail-layer")]
@@ -7657,7 +8102,7 @@ async function logoutAndEnterAsGuest() {
   state.accountToken = "";
   resolveAccountGate();
   if (wasBootstrapped) {
-    showToast(localized("已退出账户，当前仅显示无账户归属的文件", "Signed out; showing unassigned files only"));
+    showToast(localized("已退出账户，当前显示公共无归属文件", "Signed out; showing public unassigned files"));
     await applyAccountSwitchReload();
   }
 }
@@ -7733,7 +8178,6 @@ async function initialize() {
     document.body.classList.add("android-client");
     el("androidServerSettings").hidden = false;
     el("openGlobalSettings").hidden = true;
-    el("languageToggle").hidden = true;
     el("apiDocsLink").hidden = true;
     el("androidServerSettings").addEventListener("click", () => window.AndroidApp?.openServerSettings());
   }
@@ -7746,7 +8190,11 @@ async function initialize() {
   renderReferences();
   refreshIcons();
   await loadAccountSession();
-  await promptAccountGateBeforeEntry();
+  if (state.currentUser) {
+    markAccountGatePrompted();
+  } else if (!hasPromptedAccountGate()) {
+    await promptAccountGateBeforeEntry();
+  }
   startPeeringPolling();
   connectEventStream();
   await Promise.allSettled([

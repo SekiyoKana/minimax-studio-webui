@@ -451,7 +451,8 @@ def resolve_owner_user_id(request: Request | None) -> str:
 
 
 def job_belongs_to_owner(job: dict[str, Any], owner_user_id: str) -> bool:
-    return str(job.get("owner_user_id") or "") == owner_user_id
+    item_owner = str(job.get("owner_user_id") or "").strip()
+    return item_owner == "" or item_owner == owner_user_id
 
 
 def align_frames(duration: float) -> int:
@@ -1431,7 +1432,8 @@ async def synchronize_workflow(workflow_id: str, node_ids: list[str], *, confirm
 
 
 def require_workflow_owner(workflow: dict[str, Any], owner_user_id: str) -> None:
-    if workflow.get("source") == "custom" and str(workflow.get("owner_user_id") or "") != owner_user_id:
+    wf_owner = str(workflow.get("owner_user_id") or "").strip()
+    if workflow.get("source") == "custom" and wf_owner != "" and wf_owner != owner_user_id:
         raise HTTPException(status_code=404, detail="工作流不存在")
 
 
@@ -2414,6 +2416,10 @@ async def delete_asset_folder(folder_id: str, request: Request = None):
         )
     for job in jobs:
         await delete_generation(job["id"], request=request)
+    # Detach any other account's private jobs that referenced a shared public folder
+    for hidden_job in store.jobs_in_folder(folder_id, owner_user_id=None):
+        if not job_belongs_to_owner(hidden_job, owner_id):
+            store.update(hidden_job["id"], folder_id=None)
     local_state.delete_asset_folder(folder_id, owner_user_id=owner_id)
     return {"id": folder_id, "status": "deleted", "deleted_jobs": [job["id"] for job in jobs]}
 
@@ -3007,8 +3013,7 @@ async def list_shared_library(
     remote_pages = 1
     peer_errors: list[dict[str, str]] = []
     if (
-        owner_id == ""
-        and resolved_folder_id in {None, PEER_LIBRARY_FOLDER_ID}
+        resolved_folder_id in {None, PEER_LIBRARY_FOLDER_ID}
         and local_state.sharing_enabled
         and status_filter in {None, "", "completed"}
     ):
@@ -3283,7 +3288,7 @@ async def list_shared_conversations(
     remote_revisions: list[str] = []
     peers = (
         local_state.peers(include_secrets=True, studio_only=True)
-        if (local_state.sharing_enabled and owner_id == "")
+        if local_state.sharing_enabled
         else []
     )
     for peer in peers:
@@ -3350,7 +3355,7 @@ async def shared_runtime(
     logs = list(local_logs)
     errors = list(nodes_payload.get("peer_errors", []))
     conversation_revisions = [f"{local_state.device_id}:{store.revision}"]
-    if local_state.sharing_enabled and owner_id == "":
+    if local_state.sharing_enabled:
         for peer in local_state.peers(include_secrets=True, studio_only=True):
             try:
                 payload = await peer_json(peer, "/api/v1/peering/export/logs", {"limit": limit})
@@ -3373,11 +3378,9 @@ async def shared_runtime(
     }
 
 
-def _require_active_peer_for_library(peer_id: str, owner_user_id: str) -> dict[str, Any]:
+def _require_active_peer_for_library(peer_id: str, owner_user_id: str = "") -> dict[str, Any]:
     if not local_state.sharing_enabled:
         raise HTTPException(status_code=403, detail="本机互联功能未开启")
-    if owner_user_id != "":
-        raise HTTPException(status_code=404, detail="远端素材不存在")
     peer = local_state.peer(peer_id, include_secrets=True)
     if not peer or peer.get("peer_kind", "studio") != "studio":
         raise HTTPException(status_code=404, detail="互联设备不存在")
@@ -4817,7 +4820,7 @@ async def list_local_assets(
         )
         if not (entry := _local_asset_entry(job))["asset_deleted"]
     ]
-    if owner_id == "" and resolved_folder_id in {None, ROOT_FOLDER_ID, UNFILED_FOLDER_ID}:
+    if resolved_folder_id in {None, ROOT_FOLDER_ID, UNFILED_FOLDER_ID}:
         items.extend(
             entry
             for item in _protected_asset_metadata()
@@ -4832,12 +4835,11 @@ async def list_local_assets(
         for job in store.local_asset_jobs(owner_user_id=owner_id)
         if not (entry := _local_asset_entry(job))["asset_deleted"]
     ]
-    if owner_id == "":
-        all_local_items.extend(
-            entry
-            for item in _protected_asset_metadata()
-            if not (entry := _protected_asset_entry(item))["asset_deleted"]
-        )
+    all_local_items.extend(
+        entry
+        for item in _protected_asset_metadata()
+        if not (entry := _protected_asset_entry(item))["asset_deleted"]
+    )
     return {
         "data": items[start : start + page_size],
         "page": page,
@@ -5215,7 +5217,7 @@ async def stream_events(
                 peers = {
                     str(peer["device_id"]): peer
                     for peer in local_state.peers(include_secrets=True, studio_only=True)
-                    if local_state.sharing_enabled and owner_id == ""
+                    if local_state.sharing_enabled
                 }
                 for peer_id in list(peer_tasks):
                     if peer_id in peers:

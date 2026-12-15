@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MiniMax Studio</string>
+    <string name="connection_subtitle">Automatically discover clients on LAN &amp; Tailscale (requires Device Sharing enabled and 6-digit pairing code authorization)</string>
+    <string name="discovery_scanning">Scanning LAN &amp; Tailscale for available clients…</string>
+    <string name="scan_button_scanning">Scanning…</string>
+    <string name="scan_button_rescan">Rescan</string>
+    <string name="server_address_label">Client URL (LAN or Tailscale)</string>
+    <string name="server_address_hint">http://192.168.1.20:38193 or 100.x.y.z:38193</string>
+    <string name="pairing_code_label">6-digit pairing code (required for unpaired devices)</string>
+    <string name="pairing_code_hint">Enter the 6-digit code shown in Device Sharing</string>
+    <string name="connect_button">Pair &amp; Connect</string>
+    <string name="connect_button_verifying">Verifying peering &amp; pairing…</string>
+</resources>

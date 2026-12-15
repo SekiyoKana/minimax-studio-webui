@@ -50,7 +50,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="自动发现局域网与 Tailscale 可用客户端（需客户端开启「多端互联」并通过配对码授权）"
+                android:text="@string/connection_subtitle"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
 
@@ -66,7 +66,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="正在扫描局域网与 Tailscale 设备…"
+                    android:text="@string/discovery_scanning"
                     android:textColor="@color/ink"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -76,7 +76,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:backgroundTint="@color/ink"
-                    android:text="重新扫描"
+                    android:text="@string/scan_button_rescan"
                     android:textAllCaps="false"
                     android:textColor="@color/surface"
                     android:textSize="13sp" />
@@ -93,7 +93,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="客户端地址（局域网或 Tailscale）"
+                android:text="@string/server_address_label"
                 android:textColor="@color/ink"
                 android:textSize="14sp" />
 
@@ -104,7 +104,7 @@
                 android:layout_marginTop="8dp"
                 android:autofillHints="url"
                 android:background="@drawable/server_input"
-                android:hint="http://192.168.1.20:38193 或 100.x.y.z:38193"
+                android:hint="@string/server_address_hint"
                 android:inputType="textUri"
                 android:singleLine="true"
                 android:textColor="@color/ink"
@@ -115,7 +115,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="6 位互联配对码（未配对设备必填）"
+                android:text="@string/pairing_code_label"
                 android:textColor="@color/ink"
                 android:textSize="14sp" />
 
@@ -125,7 +125,7 @@
                 android:layout_height="52dp"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/server_input"
-                android:hint="输入客户端「多端互联」显示的 6 位验证码"
+                android:hint="@string/pairing_code_hint"
                 android:inputType="number"
                 android:maxLength="6"
                 android:singleLine="true"
@@ -139,7 +139,7 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="20dp"
                 android:backgroundTint="@color/accent"
-                android:text="配对并连接"
+                android:text="@string/connect_button"
                 android:textAllCaps="false"
                 android:textColor="@color/surface"
                 android:textSize="15sp" />

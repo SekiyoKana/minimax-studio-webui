@@ -38,6 +38,24 @@ class ApiErrorLocalizationTests(unittest.TestCase):
         self.assertEqual(translate_api_detail("任务不存在", "zh-CN"), "任务不存在")
         self.assertEqual(translate_api_detail("upstream exploded", "en"), "upstream exploded")
 
+    def test_v1_account_builtin_comfy_and_model_errors_are_translated(self):
+        self.assertEqual(
+            translate_api_detail("密码长度必须为 4 至 128 个字符", "en"),
+            "Password must be 4 to 128 characters",
+        )
+        self.assertEqual(
+            translate_api_detail("内置 ComfyUI 环境准备失败：缺少内置 ComfyUI 核心包：core.zip", "en"),
+            "Built-in ComfyUI environment setup failed: Missing built-in ComfyUI core archive: core.zip",
+        )
+        self.assertEqual(
+            translate_api_detail("磁盘可用空间不足：按需下载模型需约 24.5 GiB，当前仅剩 10.0 GiB", "en"),
+            "Insufficient disk space: model download requires ~24.5 GiB, only 10.0 GiB free",
+        )
+        self.assertEqual(
+            translate_api_detail("槽位 ref_images 只接受 image 类型的参考素材", "en"),
+            "Slot ref_images only accepts image references",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
