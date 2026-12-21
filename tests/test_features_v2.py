@@ -671,6 +671,122 @@ class MultiAccountAndPeeringRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("10eros-max-v1-hybrid-int8", incognito_ids)
             self.assertIn("10eros-max-beta5-w4a8-14gb", incognito_ids)
 
+    def test_signed_in_account_generation_creates_user_output_subdirectory(self) -> None:
+        from app.engine import ComfyUIUpscaleEngine, FakeEngine
+
+        owner_uid = "user-78100808bfc100f8"
+        user_output_dir = self.settings.outputs_dir / owner_uid
+        self.assertFalse(user_output_dir.exists())
+
+        comfy_engine = ComfyUIH3Engine(self.settings, workflow_registry=self.workflow_registry)
+        job_http = {
+            "id": "d33b09b7acf758f8",
+            "owner_user_id": owner_uid,
+            "output_stem": "远程登录测试_20261221_055320_417",
+            "request": {
+                "prompt": "first and last frame 4-step test",
+                "media_type": "video",
+                "workflow_id": "preset-fl2va-turbo-4step",
+            },
+        }
+        history = {
+            "status": {"completed": True, "status_str": "success"},
+            "outputs": {
+                "92": {
+                    "videos": [
+                        {
+                            "filename": "MiniMax_H3_FL2VA_FP8_Turbo_4Step_00001_.mp4",
+                            "subfolder": "video",
+                            "type": "output",
+                        }
+                    ]
+                }
+            },
+        }
+
+        class _FakeStreamResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def iter_bytes(self):
+                yield b"\x00\x00\x00\x18ftypmp42-streamed-mp4-payload"
+
+        mock_client = MagicMock()
+        mock_client.stream.return_value = _FakeStreamResponse()
+
+        saved_http = comfy_engine._copy_result(job_http, history, client=mock_client)
+        self.assertTrue(user_output_dir.is_dir())
+        self.assertEqual(saved_http, user_output_dir / "远程登录测试_20261221_055320_417.mp4")
+        self.assertTrue(saved_http.is_file())
+        self.assertTrue(saved_http.with_suffix(".json").is_file())
+        self.assertEqual(saved_http.read_bytes(), b"\x00\x00\x00\x18ftypmp42-streamed-mp4-payload")
+
+        # Also verify local-copy path (client=None), upscale path, and FakeEngine for brand-new user dirs
+        owner_uid_2 = "user-a1b2c3d4e5f60718"
+        comfy_video_dir = self.settings.comfy_output_dir / "video"
+        comfy_video_dir.mkdir(parents=True, exist_ok=True)
+        local_comfy_mp4 = comfy_video_dir / "MiniMax_H3_FL2VA_FP8_Turbo_4Step_00002_.mp4"
+        local_comfy_mp4.write_bytes(b"local-comfy-mp4")
+        job_local = {
+            **job_http,
+            "id": "job-local-copy",
+            "owner_user_id": owner_uid_2,
+            "output_stem": "本地拷贝测试",
+        }
+        history_local = {
+            "status": {"completed": True, "status_str": "success"},
+            "outputs": {
+                "92": {
+                    "videos": [
+                        {
+                            "filename": local_comfy_mp4.name,
+                            "subfolder": "video",
+                            "type": "output",
+                        }
+                    ]
+                }
+            },
+        }
+        saved_local = comfy_engine._copy_result(job_local, history_local, client=None)
+        self.assertEqual(saved_local, self.settings.outputs_dir / owner_uid_2 / "本地拷贝测试.mp4")
+        self.assertEqual(saved_local.read_bytes(), b"local-comfy-mp4")
+
+        owner_uid_3 = "user-1122334455667788"
+        upscale_engine = ComfyUIUpscaleEngine(self.settings, workflow_registry=self.workflow_registry)
+        upscale_job = {
+            "id": "job-upscale-user",
+            "owner_user_id": owner_uid_3,
+            "output_stem": "超分账号测试",
+            "request": {"task_type": "upscale", "media_type": "video"},
+        }
+        saved_upscale = upscale_engine._copy_upscale_result(upscale_job, history, client=mock_client)
+        self.assertEqual(saved_upscale, self.settings.outputs_dir / owner_uid_3 / "超分账号测试.mp4")
+        self.assertTrue(saved_upscale.is_file())
+
+        owner_uid_4 = "user-9988776655443322"
+        src_img = self.settings.data_dir / "ref.jpg"
+        src_img.write_bytes(b"fake-jpeg")
+        fake_engine = FakeEngine(self.settings)
+        saved_fake = fake_engine.generate(
+            {
+                "id": "job-fake-user",
+                "owner_user_id": owner_uid_4,
+                "output_stem": "模拟引擎测试",
+                "input_paths": [str(src_img)],
+                "request": {"media_type": "image"},
+            },
+            lambda *_: None,
+            lambda: False,
+        )
+        self.assertEqual(saved_fake, self.settings.outputs_dir / owner_uid_4 / "模拟引擎测试.jpg")
+        self.assertEqual(saved_fake.read_bytes(), b"fake-jpeg")
+
 
 class AndroidAndFrontendGuardrailTests(unittest.TestCase):
     def test_android_auto_discovery_and_pairing_contract(self) -> None:

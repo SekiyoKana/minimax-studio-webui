@@ -49,6 +49,12 @@ def output_file_name(job: dict[str, Any], suffix: str) -> str:
     return stem
 
 
+def prepare_output_path(outputs_dir: Path, job: dict[str, Any], suffix: str) -> Path:
+    target = outputs_dir / output_file_name(job, suffix)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
 def create_video_preview(path: Path) -> Path | None:
     if path.suffix.lower() not in {".mp4", ".webm", ".mov", ".mkv"} or not path.is_file():
         return None

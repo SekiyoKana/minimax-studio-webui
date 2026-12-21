@@ -32,7 +32,7 @@ from .comfy_bootstrap import BuiltinComfyManager
 from .engine import create_engine, probe_node
 from .hardware import detect_hardware, resource_root
 from .i18n import translate_api_detail
-from .jobs import JobManager, JobStore, ROOT_FOLDER_ID, TERMINAL_STATES, UNFILED_FOLDER_ID, create_video_preview, output_file_name, output_file_stem, utc_now
+from .jobs import JobManager, JobStore, ROOT_FOLDER_ID, TERMINAL_STATES, UNFILED_FOLDER_ID, create_video_preview, output_file_name, output_file_stem, prepare_output_path, utc_now
 from .local_comfy import LocalComfySupervisor
 from .local_state import LocalStateStore
 from .model_manager import ModelManager
@@ -5108,7 +5108,11 @@ async def get_result(job_id: str, request: Request = None):
                             headers={"Authorization": f"Bearer {peer['access_token']}"},
                         )
                         response.raise_for_status()
-                    output_path = output_dir / output_file_name(job, remote_output_suffix(response, str(job.get('request', {}).get('media_type') or 'file')))
+                    output_path = prepare_output_path(
+                        output_dir,
+                        job,
+                        remote_output_suffix(response, str(job.get("request", {}).get("media_type") or "file")),
+                    )
                     output_path.write_bytes(response.content)
                     store.update(job_id, result_path=str(output_path), result_url=f"/api/v1/generations/{job_id}/result")
                     job = store.get(job_id) or job

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from PIL import Image
 
 from .nodes import ComfyNodeConfig
-from .jobs import output_file_name
+from .jobs import output_file_name, prepare_output_path
 from .runninghub import (
     build_ai_app_schema,
     build_workflow_schema,
@@ -144,7 +144,7 @@ class FakeEngine:
         if job["request"].get("task_type") == "upscale":
             source = Path(job["input_paths"][0])
             suffix = ".mp4" if job["request"].get("media_type") == "video" else ".png"
-            output = self.settings.outputs_dir / output_file_name(job, suffix)
+            output = prepare_output_path(self.settings.outputs_dir, job, suffix)
             shutil.copy2(source, output)
             progress(100, "测试模式超分任务完成")
             return output
@@ -152,7 +152,7 @@ class FakeEngine:
         if job["request"].get("media_type") == "audio":
             import wave
 
-            output = self.settings.outputs_dir / output_file_name(job, ".wav")
+            output = prepare_output_path(self.settings.outputs_dir, job, ".wav")
             with wave.open(str(output), "wb") as target:
                 target.setnchannels(2)
                 target.setsampwidth(2)
@@ -160,7 +160,7 @@ class FakeEngine:
                 target.writeframes(b"\0\0" * 3200)
             return output
         source = Path(job["input_paths"][0])
-        output = self.settings.outputs_dir / output_file_name(job, ".jpg")
+        output = prepare_output_path(self.settings.outputs_dir, job, ".jpg")
         shutil.copy2(source, output)
         return output
 
@@ -340,7 +340,7 @@ class MiniMaxH3Engine:
         progress(90, "解码并写入音视频")
         from diffsynth.utils.data.audio_video import write_video_audio
 
-        output = self.settings.outputs_dir / output_file_name(job, ".mp4")
+        output = prepare_output_path(self.settings.outputs_dir, job, ".mp4")
         write_video_audio(
             video=video,
             audio=audio,
@@ -1513,7 +1513,7 @@ class ComfyUIH3Engine:
         if not result_item:
             raise RuntimeError(f"ComfyUI 历史记录中没有找到结果节点 {output_node_id} 的 {media_type} 产物")
         result_suffix = Path(str(result_item.get("filename") or "")).suffix.lower() or expected_suffix
-        output = self.settings.outputs_dir / output_file_name(job, result_suffix)
+        output = prepare_output_path(self.settings.outputs_dir, job, result_suffix)
         if client is None:
             output_root = self.settings.comfy_output_dir.resolve()
             source = (
@@ -1600,7 +1600,7 @@ class ComfyUIH3Engine:
                 context_latent_path = context_subfolder
 
         progress(98, "合并 Context Loop 片段")
-        output = self.settings.outputs_dir / output_file_name(job, ".mp4")
+        output = prepare_output_path(self.settings.outputs_dir, job, ".mp4")
         self._merge_h3_segments(segment_outputs, output)
         output.with_suffix(".json").write_text(
             json.dumps(job["request"], ensure_ascii=False, indent=2),
@@ -1863,7 +1863,7 @@ class ComfyUIUpscaleEngine(ComfyUIH3Engine):
         if not result_item:
             raise RuntimeError(f"ComfyUI 历史记录中没有找到超分{media_type}产物")
         suffix = Path(str(result_item["filename"])).suffix.lower()
-        output = self.settings.outputs_dir / output_file_name(job, suffix)
+        output = prepare_output_path(self.settings.outputs_dir, job, suffix)
         if client is None:
             output_root = self.settings.comfy_output_dir.resolve()
             source = (
@@ -2006,7 +2006,7 @@ class ComfyUIUpscaleEngine(ComfyUIH3Engine):
 
     def _segment_output_path(self, job: dict[str, Any], index: int) -> Path:
         segment_job = self._segment_job(job, index)
-        return self.settings.outputs_dir / output_file_name(segment_job, ".mp4")
+        return prepare_output_path(self.settings.outputs_dir, segment_job, ".mp4")
 
     @staticmethod
     def _valid_segment_output(path: Path) -> bool:
@@ -2233,7 +2233,7 @@ class ComfyUIUpscaleEngine(ComfyUIH3Engine):
                 active_checkpoint = None
 
             progress(98, f"正在合并 {segment_count} 个超分片段")
-            output = self.settings.outputs_dir / output_file_name(job, ".mp4")
+            output = prepare_output_path(self.settings.outputs_dir, job, ".mp4")
             self._merge_upscale_video_segments(segment_outputs, output)
             for segment_output in segment_outputs:
                 self._remove_segment_output(segment_output)
@@ -2677,7 +2677,7 @@ class RunningHubH3Engine:
             self.last_output_media_type = "image"
         else:
             self.last_output_media_type = "file"
-        output = self.settings.outputs_dir / output_file_name(job, suffix)
+        output = prepare_output_path(self.settings.outputs_dir, job, suffix)
         with httpx.stream("GET", selected, timeout=600, follow_redirects=True, trust_env=False) as response:
             response.raise_for_status()
             with output.open("wb") as target:
@@ -2938,7 +2938,7 @@ class SGLangH3Engine:
                 raise InterruptedError("generation cancelled")
 
         progress(97, "下载单卡引擎生成结果")
-        output = self.settings.outputs_dir / output_file_name(job, ".mp4")
+        output = prepare_output_path(self.settings.outputs_dir, job, ".mp4")
         with httpx.stream(
             "GET",
             f"{self.settings.sglang_url}/v1/videos/{remote_id}/content",
